@@ -54,11 +54,6 @@ function angulo(centro, punto) {
   return Math.atan2(Number(punto.lat) - Number(centro.lat), Number(punto.lng) - Number(centro.lng));
 }
 
-function giraHastaElFinal(lista, ultimo) {
-  const i = lista.findIndex((parada) => parada.id === ultimo.id);
-  return lista.slice(i + 1).concat(lista.slice(0, i + 1));
-}
-
 function costoVuelta(centro, lista) {
   let total = metrosLinea(centro, lista[0]);
   for (let i = 1; i < lista.length; i += 1) total += metrosLinea(lista[i - 1], lista[i]);
@@ -66,30 +61,7 @@ function costoVuelta(centro, lista) {
 }
 
 function ordenCircular(paradas, bodega) {
-  const conPunto = [];
-  const sinPunto = [];
-  for (const parada of paradas || []) {
-    if (Number.isFinite(Number(parada.lat)) && Number.isFinite(Number(parada.lng))) conPunto.push(parada);
-    else sinPunto.push(parada);
-  }
-  if (conPunto.length <= 1) return (paradas || []).map((parada) => parada.id);
-  const centro = Number.isFinite(Number(bodega?.lat)) && Number.isFinite(Number(bodega?.lng))
-    ? bodega
-    : conPunto[0];
-  const ciclo = conPunto.slice().sort((a, b) => angulo(centro, a) - angulo(centro, b));
-  let cercano = ciclo[0];
-  let mejor = Infinity;
-  for (const parada of ciclo) {
-    const dist = metrosLinea(centro, parada);
-    if (dist < mejor) {
-      mejor = dist;
-      cercano = parada;
-    }
-  }
-  const horario = giraHastaElFinal(ciclo, cercano);
-  const antihorario = giraHastaElFinal(ciclo.slice().reverse(), cercano);
-  const elegido = costoVuelta(centro, horario) <= costoVuelta(centro, antihorario) ? horario : antihorario;
-  return [...elegido.map((parada) => parada.id), ...sinPunto.map((parada) => parada.id)];
+  return ordenPorZonas(paradas, bodega, true);
 }
 
 function ordenSinPisarManual(rows, orderedIds) {
@@ -117,6 +89,102 @@ function metrosLinea(a, b) {
   const kmLat = (lat2 - lat1) * 111;
   const kmLng = (lng2 - lng1) * 111 * Math.cos(((lat1 + lat2) / 2) * Math.PI / 180);
   return Math.hypot(kmLat, kmLng) * 1000;
+}
+
+const PASO_ZONA = 0.009; // shortcut: celdas de ~1 km; bajar el paso si una colonia queda partida
+
+function nnDesde(puntos, desde) {
+  const pending = puntos.slice();
+  const orden = [];
+  let cursor = desde;
+  while (pending.length) {
+    let best = 0;
+    let bestD = Infinity;
+    for (let i = 0; i < pending.length; i += 1) {
+      const dist = metrosLinea(cursor, pending[i]);
+      if (dist < bestD) {
+        bestD = dist;
+        best = i;
+      }
+    }
+    const next = pending.splice(best, 1)[0];
+    orden.push(next);
+    cursor = next;
+  }
+  return orden;
+}
+
+function zonasDe(puntos) {
+  const grupos = new Map();
+  for (const punto of puntos) {
+    const key = `${Math.round(Number(punto.lat) / PASO_ZONA)}:${Math.round(Number(punto.lng) / PASO_ZONA)}`;
+    const grupo = grupos.get(key) || [];
+    grupo.push(punto);
+    grupos.set(key, grupo);
+  }
+  return [...grupos.values()].map((puntosZona) => ({
+    puntos: puntosZona,
+    lat: puntosZona.reduce((suma, punto) => suma + Number(punto.lat), 0) / puntosZona.length,
+    lng: puntosZona.reduce((suma, punto) => suma + Number(punto.lng), 0) / puntosZona.length,
+  }));
+}
+
+function aplanarZonas(zonas, desde) {
+  const orden = [];
+  let cursor = desde;
+  for (const zona of zonas) {
+    const tramo = nnDesde(zona.puntos, cursor);
+    orden.push(...tramo);
+    cursor = tramo[tramo.length - 1];
+  }
+  return orden;
+}
+
+function ordenPorZonas(paradas, bodega, circular) {
+  const conPunto = [];
+  const sinPunto = [];
+  for (const parada of paradas || []) {
+    if (Number.isFinite(Number(parada.lat)) && Number.isFinite(Number(parada.lng))) conPunto.push(parada);
+    else sinPunto.push(parada);
+  }
+  if (!conPunto.length) return null;
+  const centro = Number.isFinite(Number(bodega?.lat)) && Number.isFinite(Number(bodega?.lng))
+    ? bodega
+    : conPunto[0];
+  if (conPunto.length === 1) return [conPunto[0].id, ...sinPunto.map((parada) => parada.id)];
+  const zonas = zonasDe(conPunto);
+  const cercano = conPunto.reduce((mejor, punto) => (
+    metrosLinea(centro, punto) < metrosLinea(centro, mejor) ? punto : mejor
+  ));
+  const primera = zonas.find((zona) => zona.puntos.some((punto) => punto.id === cercano.id)) || zonas[0];
+  let elegido;
+  if (circular) {
+    const resto = zonas.filter((zona) => zona !== primera)
+      .sort((a, b) => angulo(centro, a) - angulo(centro, b));
+    const horario = aplanarZonas([primera, ...resto], centro);
+    const antihorario = aplanarZonas([primera, ...resto.slice().reverse()], centro);
+    elegido = costoVuelta(centro, horario) <= costoVuelta(centro, antihorario) ? horario : antihorario;
+  } else {
+    const pending = zonas.slice();
+    const ordenZonas = [];
+    let cursor = centro;
+    while (pending.length) {
+      let best = 0;
+      let bestD = Infinity;
+      pending.forEach((zona, index) => {
+        const dist = Math.min(...zona.puntos.map((punto) => metrosLinea(cursor, punto)));
+        if (dist < bestD) {
+          bestD = dist;
+          best = index;
+        }
+      });
+      const next = pending.splice(best, 1)[0];
+      ordenZonas.push(next);
+      cursor = next;
+    }
+    elegido = aplanarZonas(ordenZonas, centro);
+  }
+  return [...elegido.map((punto) => punto.id), ...sinPunto.map((parada) => parada.id)];
 }
 
 function matrizLinea(stops) {
@@ -226,8 +294,15 @@ function ordenRuta(paradas, matrix, modo, bodega) {
     return chain;
   }
 
-  if (modo === 'circular') return ordenCircular(paradas, bodega);
-  if (modo !== 'hora') return ordenDesdeBodega(ids, matrix);
+  if (modo === 'circular') {
+    const zonal = ordenPorZonas(paradas, bodega, true);
+    if (zonal) return zonal;
+  }
+  if (modo !== 'hora') {
+    const zonal = ordenPorZonas(paradas, bodega, false);
+    if (zonal) return zonal;
+    return ordenDesdeBodega(ids, matrix);
+  }
 
   const manana = paradas.filter((parada) => franjaDeHorario(parada.horario) === 'manana').map((parada) => parada.id);
   const tarde = paradas.filter((parada) => franjaDeHorario(parada.horario) === 'tarde').map((parada) => parada.id);

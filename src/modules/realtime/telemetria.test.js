@@ -88,6 +88,16 @@ test('promedioDeLecturas ignora semáforo y salto', () => {
   expect(distanciaMetros(24.0277, -104.6532, norte, -104.6532)).toBeGreaterThan(190);
 });
 
+test('promedioDeLecturas no diluye el trayecto con el rato parado', () => {
+  const { promedio } = promedioDeLecturas([
+    { lat: 24.0277, lng: -104.6532, created_at: '2026-11-05T18:00:00.000Z', velocidad_kmh: 36 },
+    { lat: 24.03, lng: -104.6532, created_at: '2026-11-05T18:08:00.000Z', velocidad_kmh: 4 },
+    { lat: 24.04, lng: -104.65, created_at: '2026-11-05T18:08:20.000Z', velocidad_kmh: 32 },
+  ]);
+  expect(promedio).toBeGreaterThan(30);
+  expect(promedio).toBeLessThan(40);
+});
+
 test('promedioDeLecturas sin movimiento no promedia', () => {
   const t0 = '2026-11-05T18:00:00.000Z';
   const t1 = '2026-11-05T18:00:08.000Z';
