@@ -392,10 +392,13 @@ class RutaController {
         }
         
         rutaData.pedidos = pedidosConDetalles;
-        if (coordsNuevas) {
+        if (coordsNuevas || ruta.ciudad?.direccion_operaciones || ruta.regresa_bodega) {
           try {
             const rutaConParadas = await Ruta.findByPk(ruta.id, {
-              include: [{ model: RutaPedido, as: 'pedidos' }],
+              include: [
+                { model: City, as: 'ciudad', attributes: ['id', 'nombre', 'departamento', 'direccion_operaciones'], required: false },
+                { model: RutaPedido, as: 'pedidos' },
+              ],
             });
             await refrescarPolylineRuta(rutaConParadas);
             rutaData.polyline_encoded = rutaConParadas?.polyline_encoded || rutaData.polyline_encoded;
