@@ -2,6 +2,8 @@ const TOPE_KMH = 130;
 const MIN_DELTA_SEG = 0.5;
 const DEADBAND_M = 5;
 const DEADBAND_KMH = 3.5;
+const PISO_MANEJO_KMH = 12;
+const HUECO_MAX_SEG = 60;
 
 function distanciaMetros(lat1, lon1, lat2, lon2) {
   const R = 6371e3;
@@ -107,38 +109,45 @@ function crearFiltro() {
   return { procesar, estados };
 }
 
+function muestraDeManejo(row, last) {
+  const reportada = Number(row.velocidad_kmh);
+  const chip = Number.isFinite(reportada) && reportada >= PISO_MANEJO_KMH && reportada <= TOPE_KMH
+    ? reportada
+    : null;
+  if (!last) return chip;
+  const delta = (last.at && row.at ? (row.at - last.at) / 1000 : 0);
+  if (delta <= MIN_DELTA_SEG || delta > HUECO_MAX_SEG) return chip;
+  const metros = distanciaMetros(last.lat, last.lng, row.lat, row.lng);
+  const calculada = (metros / delta) * 3.6;
+  const avance = calculada >= PISO_MANEJO_KMH && calculada <= TOPE_KMH ? calculada : null;
+  if (chip == null) return avance;
+  if (avance == null) return chip;
+  return Math.max(chip, avance);
+}
+
 function promedioDeLecturas(rows) {
   const ordenadas = [...rows].sort((a, b) => {
     const ta = new Date(a.created_at || a.fecha || 0).getTime();
     const tb = new Date(b.created_at || b.fecha || 0).getTime();
     return ta - tb;
   });
-  let distancia = 0;
-  let tiempo = 0;
+  const muestras = [];
   let last = null;
   for (const row of ordenadas) {
     const lat = Number(row.lat);
     const lng = Number(row.lng);
     const at = new Date(row.created_at || 0).getTime();
-    if (!Number.isFinite(lat) || !Number.isFinite(lng) || !Number.isFinite(at) || at <= 0) {
-      last = Number.isFinite(lat) && Number.isFinite(lng) ? { lat, lng, at } : last;
-      continue;
-    }
-    if (!last) {
-      last = { lat, lng, at };
-      continue;
-    }
-    const delta = (at - last.at) / 1000;
-    if (delta <= MIN_DELTA_SEG) continue;
-    const metros = distanciaMetros(last.lat, last.lng, lat, lng);
-    const kmh = (metros / delta) * 3.6;
-    last = { lat, lng, at };
-    if (kmh > TOPE_KMH || metros < DEADBAND_M || kmh < DEADBAND_KMH) continue;
-    distancia += metros;
-    tiempo += delta;
+    const punto = Number.isFinite(lat) && Number.isFinite(lng) ? { lat, lng, at } : null;
+    const muestra = muestraDeManejo(
+      { ...row, lat, lng, at: Number.isFinite(at) ? at : 0 },
+      punto && last ? last : null,
+    );
+    if (muestra != null) muestras.push(muestra);
+    if (punto && Number.isFinite(at) && at > 0) last = punto;
   }
-  if (tiempo <= 0) return { promedio: null, lecturas: rows.length };
-  return { promedio: Math.round((distancia / tiempo) * 3.6 * 10) / 10, lecturas: rows.length };
+  if (!muestras.length) return { promedio: null, lecturas: rows.length };
+  const prom = muestras.reduce((suma, valor) => suma + valor, 0) / muestras.length;
+  return { promedio: Math.round(prom * 10) / 10, lecturas: rows.length };
 }
 
 module.exports = { crearFiltro, promedioDeLecturas, distanciaMetros, TOPE_KMH, lecturaAceptable };
