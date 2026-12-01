@@ -1,6 +1,6 @@
-const crypto = require('crypto');
-const fs = require('fs');
-const { z } = require('zod');
+const crypto = require("crypto");
+const fs = require("fs");
+const { z } = require("zod");
 
 const POLITICA_BASE = {
   montoMin: 798,
@@ -11,7 +11,7 @@ const POLITICA_BASE = {
   horaLimiteCdmx: 18,
 };
 
-const confianza = z.enum(['alta', 'media', 'baja']).nullable();
+const confianza = z.enum(["alta", "media", "baja"]).nullable();
 
 const Lectura = z.object({
   legible: z.boolean(),
@@ -25,6 +25,7 @@ const Lectura = z.object({
   precio_litro: z.number().nullable(),
   estacion: z.string().nullable(),
   folio: z.string().nullable(),
+  digitos_km: z.string().nullable().optional(),
   confianza: z.object({
     kilometraje: confianza,
     odometro_tablero: confianza,
@@ -39,35 +40,54 @@ const Lectura = z.object({
 });
 
 const CONFIANZA_SCHEMA = {
-  type: ['string', 'null'],
-  enum: ['alta', 'media', 'baja', null],
+  type: ["string", "null"],
+  enum: ["alta", "media", "baja", null],
 };
 
 const JSON_SCHEMA = {
-  type: 'object',
+  type: "object",
   additionalProperties: false,
   required: [
-    'legible', 'motivo', 'kilometraje', 'odometro_tablero', 'odometro_ticket',
-    'costo_mxn', 'litros', 'fecha_hora_ticket', 'precio_litro', 'estacion', 'folio', 'confianza',
+    "legible",
+    "motivo",
+    "kilometraje",
+    "odometro_tablero",
+    "odometro_ticket",
+    "costo_mxn",
+    "litros",
+    "fecha_hora_ticket",
+    "precio_litro",
+    "estacion",
+    "folio",
+    "digitos_km",
+    "confianza",
   ],
   properties: {
-    legible: { type: 'boolean' },
-    motivo: { type: 'string' },
-    kilometraje: { type: ['number', 'null'] },
-    odometro_tablero: { type: ['number', 'null'] },
-    odometro_ticket: { type: ['number', 'null'] },
-    costo_mxn: { type: ['number', 'null'] },
-    litros: { type: ['number', 'null'] },
-    fecha_hora_ticket: { type: ['string', 'null'] },
-    precio_litro: { type: ['number', 'null'] },
-    estacion: { type: ['string', 'null'] },
-    folio: { type: ['string', 'null'] },
+    legible: { type: "boolean" },
+    motivo: { type: "string" },
+    digitos_km: { type: ["string", "null"] },
+    kilometraje: { type: ["number", "null"] },
+    odometro_tablero: { type: ["number", "null"] },
+    odometro_ticket: { type: ["number", "null"] },
+    costo_mxn: { type: ["number", "null"] },
+    litros: { type: ["number", "null"] },
+    fecha_hora_ticket: { type: ["string", "null"] },
+    precio_litro: { type: ["number", "null"] },
+    estacion: { type: ["string", "null"] },
+    folio: { type: ["string", "null"] },
     confianza: {
-      type: 'object',
+      type: "object",
       additionalProperties: false,
       required: [
-        'kilometraje', 'odometro_tablero', 'odometro_ticket', 'costo_mxn', 'litros',
-        'fecha_hora_ticket', 'precio_litro', 'estacion', 'folio',
+        "kilometraje",
+        "odometro_tablero",
+        "odometro_ticket",
+        "costo_mxn",
+        "litros",
+        "fecha_hora_ticket",
+        "precio_litro",
+        "estacion",
+        "folio",
       ],
       properties: {
         kilometraje: CONFIANZA_SCHEMA,
@@ -85,15 +105,15 @@ const JSON_SCHEMA = {
 };
 
 function normalizarTipo(tipo) {
-  if (tipo === 'odometro' || tipo === 'inicio') return 'odometro';
-  if (tipo === 'combustible') return 'combustible';
-  const err = new Error('Tipo de foto inválido');
+  if (tipo === "odometro" || tipo === "inicio") return "odometro";
+  if (tipo === "combustible") return "combustible";
+  const err = new Error("Tipo de foto inválido");
   err.status = 422;
   throw err;
 }
 
 function politicaDe(entrada) {
-  const src = entrada && typeof entrada === 'object' ? entrada : {};
+  const src = entrada && typeof entrada === "object" ? entrada : {};
   const out = { ...POLITICA_BASE };
   for (const key of Object.keys(POLITICA_BASE)) {
     const n = Number(src[key]);
@@ -103,7 +123,7 @@ function politicaDe(entrada) {
 }
 
 function textoONull(valor) {
-  if (typeof valor !== 'string') return null;
+  if (typeof valor !== "string") return null;
   const limpio = valor.trim();
   return limpio || null;
 }
@@ -111,9 +131,8 @@ function textoONull(valor) {
 function horaTicket(valor) {
   const texto = textoONull(valor);
   if (!texto) return null;
-  // Si el modelo devuelve hora local sin zona, asumir CDMX (-06:00) para no desplazarla en servidores UTC.
   const sinZona = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2})?$/.test(texto);
-  const parsed = new Date(sinZona ? `${texto.replace(' ', 'T')}-06:00` : texto);
+  const parsed = new Date(sinZona ? `${texto.replace(" ", "T")}-06:00` : texto);
   return Number.isNaN(parsed.getTime()) ? texto : parsed.toISOString();
 }
 
@@ -121,10 +140,10 @@ function despuesDeLimiteCdmx(valor, horaLimite) {
   if (!valor) return false;
   const d = new Date(valor);
   if (Number.isNaN(d.getTime())) return false;
-  const horaStr = new Intl.DateTimeFormat('en-US', {
-    timeZone: 'America/Mexico_City',
-    hour: '2-digit',
-    hourCycle: 'h23',
+  const horaStr = new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/Mexico_City",
+    hour: "2-digit",
+    hourCycle: "h23",
   }).format(d);
   const hora = Number(horaStr) % 24;
   return Number.isFinite(hora) && hora >= horaLimite;
@@ -132,14 +151,52 @@ function despuesDeLimiteCdmx(valor, horaLimite) {
 
 function marcasDeTiempo({ fechaCaptura, ahora = new Date() } = {}) {
   const fechaRecepcion = ahora.toISOString();
-  const cruda = typeof fechaCaptura === 'string' ? fechaCaptura.trim() : '';
+  const cruda = typeof fechaCaptura === "string" ? fechaCaptura.trim() : "";
   const parsed = cruda ? new Date(cruda) : null;
   const capturaValida = Boolean(parsed && !Number.isNaN(parsed.getTime()));
   return {
     fechaCaptura: capturaValida ? parsed.toISOString() : fechaRecepcion,
     fechaRecepcion,
-    fechaCapturaOrigen: capturaValida ? 'cliente' : 'recepcion',
+    fechaCapturaOrigen: capturaValida ? "cliente" : "recepcion",
   };
+}
+
+function numeroSeguro(texto) {
+  const n = Number(String(texto).replace(/^0+(?=\d)/, ""));
+  return Number.isSafeInteger(n) ? n : null;
+}
+
+function enteroDeDigitos(texto) {
+  if (typeof texto !== "string") return null;
+  const limpio = texto.trim();
+  if (!limpio) return null;
+  if (/\s/.test(limpio)) {
+    const grupos = limpio.match(/\d+/g);
+    return grupos ? numeroSeguro(grupos[grupos.length - 1]) : null;
+  }
+  if (/^\d{1,3}([.,]\d{3})+$/.test(limpio)) {
+    return numeroSeguro(limpio.replace(/[.,]/g, ""));
+  }
+  if (/^\d+$/.test(limpio)) return numeroSeguro(limpio);
+  return null;
+}
+
+function fijarKilometraje(raw) {
+  if (!raw || typeof raw !== "object") return raw;
+  if (raw.legible === false) return raw;
+  const km = enteroDeDigitos(raw.digitos_km);
+  if (km == null) return raw;
+  const declarado = raw.odometro_tablero ?? raw.kilometraje;
+  if (declarado === km && raw.kilometraje === km) return raw;
+  const confianza =
+    raw.confianza && typeof raw.confianza === "object"
+      ? { ...raw.confianza }
+      : raw.confianza;
+  if (confianza && declarado !== km) {
+    confianza.kilometraje = "media";
+    confianza.odometro_tablero = "media";
+  }
+  return { ...raw, kilometraje: km, odometro_tablero: km, confianza };
 }
 
 function datosDe(tipo, lectura) {
@@ -149,7 +206,7 @@ function datosDe(tipo, lectura) {
     estacion: textoONull(lectura.estacion),
     folio: textoONull(lectura.folio),
   };
-  if (tipo === 'odometro') {
+  if (tipo === "odometro") {
     const km = lectura.kilometraje ?? lectura.odometro_tablero;
     return {
       kilometraje: km,
@@ -177,20 +234,37 @@ function datosDe(tipo, lectura) {
 }
 
 function incompletaDe(tipo, datos) {
-  if (tipo === 'odometro') return datos.kilometraje == null;
-  return datos.fecha_hora_ticket == null || datos.costo_mxn == null || datos.kilometraje == null;
+  if (tipo === "odometro") return datos.kilometraje == null;
+  return (
+    datos.fecha_hora_ticket == null ||
+    datos.costo_mxn == null ||
+    datos.kilometraje == null
+  );
 }
 
 function hayAlgo(datos) {
   return [
-    datos.kilometraje, datos.odometro_tablero, datos.odometro_ticket,
-    datos.costo_mxn, datos.litros, datos.precio_litro,
-    datos.fecha_hora_ticket, datos.estacion, datos.folio,
+    datos.kilometraje,
+    datos.odometro_tablero,
+    datos.odometro_ticket,
+    datos.costo_mxn,
+    datos.litros,
+    datos.precio_litro,
+    datos.fecha_hora_ticket,
+    datos.estacion,
+    datos.folio,
   ].some((valor) => valor != null);
 }
 
 function mismaClave(a, b) {
-  return String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
+  return (
+    String(a || "")
+      .trim()
+      .toLowerCase() ===
+    String(b || "")
+      .trim()
+      .toLowerCase()
+  );
 }
 
 function alertasDe(tipo, datos, marcas, opciones = {}) {
@@ -198,77 +272,146 @@ function alertasDe(tipo, datos, marcas, opciones = {}) {
   const historial = opciones.historial || {};
   const alertas = [];
   const incompleta = incompletaDe(tipo, datos);
-  if (incompleta) {
+  if (incompleta || opciones.legible === false) {
     alertas.push({
-      codigo: 'UNREADABLE',
-      mensaje: incompleta ? 'Falta un dato que no se pudo leer.' : 'La foto no se lee por completo.',
+      codigo: "UNREADABLE",
+      mensaje: incompleta
+        ? "Falta un dato que no se pudo leer."
+        : "La foto no se lee por completo.",
     });
   }
   if (
-    tipo === 'combustible'
-    && datos.odometro_tablero != null
-    && datos.odometro_ticket != null
-    && Math.abs(datos.odometro_tablero - datos.odometro_ticket) > politica.toleranciaOdometroKm
+    tipo === "combustible" &&
+    datos.odometro_tablero != null &&
+    datos.odometro_ticket != null &&
+    Math.abs(datos.odometro_tablero - datos.odometro_ticket) >
+      politica.toleranciaOdometroKm
   ) {
-    alertas.push({ codigo: 'ODOMETER_MISMATCH', mensaje: 'El odómetro del tablero y el del ticket no coinciden.' });
+    alertas.push({
+      codigo: "ODOMETER_MISMATCH",
+      mensaje: "El odómetro del tablero y el del ticket no coinciden.",
+    });
   }
-  if (tipo === 'combustible' && datos.costo_mxn != null && datos.costo_mxn < politica.montoMin) {
-    alertas.push({ codigo: 'FUEL_BELOW_MIN', mensaje: `El monto está debajo de $${politica.montoMin.toFixed(2)} MXN.` });
+  if (
+    tipo === "combustible" &&
+    datos.costo_mxn != null &&
+    datos.costo_mxn < politica.montoMin
+  ) {
+    alertas.push({
+      codigo: "FUEL_BELOW_MIN",
+      mensaje: `El monto está debajo de $${politica.montoMin.toFixed(2)} MXN.`,
+    });
   }
-  if (tipo === 'combustible' && datos.costo_mxn != null && datos.costo_mxn > politica.montoMax) {
-    alertas.push({ codigo: 'FUEL_ABOVE_MAX', mensaje: `El monto está arriba de $${politica.montoMax.toFixed(2)} MXN.` });
+  if (
+    tipo === "combustible" &&
+    datos.costo_mxn != null &&
+    datos.costo_mxn > politica.montoMax
+  ) {
+    alertas.push({
+      codigo: "FUEL_ABOVE_MAX",
+      mensaje: `El monto está arriba de $${politica.montoMax.toFixed(2)} MXN.`,
+    });
   }
-  if (tipo === 'combustible' && datos.litros != null && datos.precio_litro != null && datos.costo_mxn != null) {
+  if (
+    tipo === "combustible" &&
+    datos.litros != null &&
+    datos.precio_litro != null &&
+    datos.costo_mxn != null
+  ) {
     const esperado = datos.litros * datos.precio_litro;
     if (Math.abs(esperado - datos.costo_mxn) > politica.toleranciaMathMxn) {
-      alertas.push({ codigo: 'MATH_MISMATCH', mensaje: 'Litros por precio por litro no cuadra con el total.' });
-    }
-  }
-  if (tipo === 'combustible' && marcas?.fechaRecepcion) {
-    const recepcion = new Date(marcas.fechaRecepcion).getTime();
-    const ticket = datos.fecha_hora_ticket ? new Date(datos.fecha_hora_ticket).getTime() : NaN;
-    const ticketMal = Number.isFinite(ticket) && (ticket > recepcion || recepcion - ticket > politica.toleranciaTiempoMs);
-    const capturaMal = marcas.fechaCapturaOrigen === 'cliente'
-      && marcas.fechaCaptura
-      && Math.abs(new Date(marcas.fechaCaptura).getTime() - recepcion) > politica.toleranciaTiempoMs;
-    if (ticketMal || capturaMal) {
       alertas.push({
-        codigo: 'TICKET_TIME_MISMATCH',
-        mensaje: 'La hora del ticket o de la captura no cuadra con la recepción.',
+        codigo: "MATH_MISMATCH",
+        mensaje: "Litros por precio por litro no cuadra con el total.",
       });
     }
   }
-  if (tipo === 'combustible') {
-    const ticketTarde = despuesDeLimiteCdmx(datos.fecha_hora_ticket, politica.horaLimiteCdmx);
-    const recepcionTarde = despuesDeLimiteCdmx(marcas?.fechaRecepcion, politica.horaLimiteCdmx);
+  if (tipo === "combustible" && marcas?.fechaRecepcion) {
+    const recepcion = new Date(marcas.fechaRecepcion).getTime();
+    const ticket = datos.fecha_hora_ticket
+      ? new Date(datos.fecha_hora_ticket).getTime()
+      : NaN;
+    const ticketMal =
+      Number.isFinite(ticket) &&
+      (ticket > recepcion || recepcion - ticket > politica.toleranciaTiempoMs);
+    const capturaMal =
+      marcas.fechaCapturaOrigen === "cliente" &&
+      marcas.fechaCaptura &&
+      Math.abs(new Date(marcas.fechaCaptura).getTime() - recepcion) >
+        politica.toleranciaTiempoMs;
+    if (ticketMal || capturaMal) {
+      alertas.push({
+        codigo: "TICKET_TIME_MISMATCH",
+        mensaje:
+          "La hora del ticket o de la captura no cuadra con la recepción.",
+      });
+    }
+  }
+  if (tipo === "combustible") {
+    const ticketTarde = despuesDeLimiteCdmx(
+      datos.fecha_hora_ticket,
+      politica.horaLimiteCdmx,
+    );
+    const recepcionTarde = despuesDeLimiteCdmx(
+      marcas?.fechaRecepcion,
+      politica.horaLimiteCdmx,
+    );
     if (ticketTarde || recepcionTarde) {
       alertas.push({
-        codigo: 'AFTER_CUTOFF_TIME',
+        codigo: "AFTER_CUTOFF_TIME",
         mensaje: `La carga o el envío se registró a partir de las ${politica.horaLimiteCdmx}:00 h (hora CDMX).`,
       });
     }
   }
   const km = datos.kilometraje;
-  const previos = Array.isArray(historial.kilometrajes) ? historial.kilometrajes.map(Number) : [];
+  const previos = Array.isArray(historial.kilometrajes)
+    ? historial.kilometrajes.map(Number)
+    : [];
   if (km != null && previos.some((previo) => previo === km)) {
-    alertas.push({ codigo: 'REPEATED_ODOMETER', mensaje: 'Ese kilometraje ya estaba registrado.' });
+    alertas.push({
+      codigo: "REPEATED_ODOMETER",
+      mensaje: "Ese kilometraje ya estaba registrado.",
+    });
   }
-  if (km != null && historial.ultimoKilometraje != null && km < Number(historial.ultimoKilometraje)) {
-    alertas.push({ codigo: 'ODOMETER_REGRESSION', mensaje: 'El odómetro es menor que el último registrado.' });
+  if (
+    km != null &&
+    historial.ultimoKilometraje != null &&
+    km < Number(historial.ultimoKilometraje)
+  ) {
+    alertas.push({
+      codigo: "ODOMETER_REGRESSION",
+      mensaje: "El odómetro es menor que el último registrado.",
+    });
   }
-  if (tipo === 'combustible' && datos.folio && datos.estacion && datos.costo_mxn != null && datos.litros != null) {
-    const repetido = (historial.recibos || []).some((recibo) => (
-      mismaClave(recibo.folio, datos.folio)
-      && mismaClave(recibo.estacion, datos.estacion)
-      && Number(recibo.costo_mxn) === Number(datos.costo_mxn)
-      && Number(recibo.litros) === Number(datos.litros)
-    ));
+  if (
+    tipo === "combustible" &&
+    datos.folio &&
+    datos.estacion &&
+    datos.costo_mxn != null &&
+    datos.litros != null
+  ) {
+    const repetido = (historial.recibos || []).some(
+      (recibo) =>
+        mismaClave(recibo.folio, datos.folio) &&
+        mismaClave(recibo.estacion, datos.estacion) &&
+        Number(recibo.costo_mxn) === Number(datos.costo_mxn) &&
+        Number(recibo.litros) === Number(datos.litros),
+    );
     if (repetido) {
-      alertas.push({ codigo: 'DUPLICATE_RECEIPT', mensaje: 'Ese folio, estación, monto y litros ya estaban registrados.' });
+      alertas.push({
+        codigo: "DUPLICATE_RECEIPT",
+        mensaje: "Ese folio, estación, monto y litros ya estaban registrados.",
+      });
     }
   }
-  if (opciones.imagenHash && (historial.hashes || []).includes(opciones.imagenHash)) {
-    alertas.push({ codigo: 'REUSED_IMAGE', mensaje: 'Esta imagen ya se había enviado.' });
+  if (
+    opciones.imagenHash &&
+    (historial.hashes || []).includes(opciones.imagenHash)
+  ) {
+    alertas.push({
+      codigo: "REUSED_IMAGE",
+      mensaje: "Esta imagen ya se había enviado.",
+    });
   }
   return alertas;
 }
@@ -277,15 +420,15 @@ function historialDesde(filas) {
   const eventos = [];
   for (const fila of filas || []) {
     const evidencias = fila?.evidencias;
-    if (!evidencias || typeof evidencias !== 'object') continue;
-    for (const tipo of ['odometro', 'combustible']) {
+    if (!evidencias || typeof evidencias !== "object") continue;
+    for (const tipo of ["odometro", "combustible"]) {
       if (fila.excluirTipo === tipo) continue;
       const row = evidencias[tipo];
-      if (!row || typeof row !== 'object') continue;
+      if (!row || typeof row !== "object") continue;
       eventos.push({
         ...row,
-        _cuando: row.fechaRecepcion || String(fila.fecha || ''),
-        _esInicioMismoDia: Boolean(fila.mismaJornada && tipo === 'odometro'),
+        _cuando: row.fechaRecepcion || String(fila.fecha || ""),
+        _esInicioMismoDia: Boolean(fila.mismaJornada && tipo === "odometro"),
       });
     }
   }
@@ -315,11 +458,16 @@ function historialDesde(filas) {
 
 function decidirLectura(tipo, raw, marcas, opciones = {}) {
   const normalizado = normalizarTipo(tipo);
-  const parsed = Lectura.safeParse(raw);
+  const parsed = Lectura.safeParse(fijarKilometraje(raw));
   const vacia = {
-    estado: 'rechazada',
-    motivo: 'La foto no se lee. Vuelve a tomarla.',
-    alertas: [{ codigo: 'UNREADABLE', mensaje: 'La lectura no tiene el formato esperado.' }],
+    estado: "rechazada",
+    motivo: "La foto no se lee. Vuelve a tomarla.",
+    alertas: [
+      {
+        codigo: "UNREADABLE",
+        mensaje: "La lectura no tiene el formato esperado.",
+      },
+    ],
     kilometraje: null,
     odometro_tablero: null,
     odometro_ticket: null,
@@ -338,13 +486,27 @@ function decidirLectura(tipo, raw, marcas, opciones = {}) {
     ...opciones,
     legible: parsed.data.legible,
   });
-  let estado = 'validada';
-  if (incompleta) {
-    estado = hayAlgo(datos) ? 'revision' : 'rechazada';
+
+  const conf = parsed.data.confianza || {};
+  const bajaConfianzaCritica =
+    normalizado === "odometro"
+      ? conf.kilometraje === "baja" || conf.odometro_tablero === "baja"
+      : [
+          conf.kilometraje,
+          conf.odometro_tablero,
+          conf.costo_mxn,
+          conf.fecha_hora_ticket,
+        ].includes("baja");
+
+  let estado = "validada";
+  if (incompleta || bajaConfianzaCritica) {
+    estado = hayAlgo(datos) ? "revision" : "rechazada";
   }
+
   return {
     estado,
-    motivo: estado === 'validada' ? null : (parsed.data.motivo.trim() || vacia.motivo),
+    motivo:
+      estado === "validada" ? null : parsed.data.motivo.trim() || vacia.motivo,
     alertas,
     ...datos,
     confianza: hayAlgo(datos) ? parsed.data.confianza : null,
@@ -352,18 +514,21 @@ function decidirLectura(tipo, raw, marcas, opciones = {}) {
 }
 
 function fotoUrl(pathValue) {
-  const raw = String(pathValue || '').trim();
+  const raw = String(pathValue || "").trim();
   if (!raw) return null;
-  const relative = raw.replace(/^\/+/, '');
-  const withUploads = relative.startsWith('uploads/') ? relative : `uploads/${relative}`;
+  const relative = raw.replace(/^\/+/, "");
+  const withUploads = relative.startsWith("uploads/")
+    ? relative
+    : `uploads/${relative}`;
   return `/${withUploads}`;
 }
 
 function resumenEvidencias(stored) {
-  const src = stored && typeof stored === 'object' ? stored : {};
+  const src = stored && typeof stored === "object" ? stored : {};
   const uno = (tipo) => {
     const row = src[tipo];
-    if (!row || !['validada', 'rechazada', 'revision'].includes(row.estado)) return null;
+    if (!row || !["validada", "rechazada", "revision"].includes(row.estado))
+      return null;
     return {
       estado: row.estado,
       motivo: row.motivo || null,
@@ -387,7 +552,7 @@ function resumenEvidencias(stored) {
       url: fotoUrl(row.path),
     };
   };
-  return { odometro: uno('odometro'), combustible: uno('combustible') };
+  return { odometro: uno("odometro"), combustible: uno("combustible") };
 }
 
 async function analizarFoto({
@@ -400,45 +565,69 @@ async function analizarFoto({
 }) {
   const normalizado = normalizarTipo(tipo);
   if (!apiKey) {
-    const err = new Error('Falta OPENAI_API_KEY');
+    const err = new Error("Falta OPENAI_API_KEY");
     err.status = 503;
     throw err;
   }
   if (!model) {
-    const err = new Error('Falta OPENAI_MODEL');
+    const err = new Error("Falta OPENAI_MODEL");
     err.status = 503;
     throw err;
   }
   const bytes = await fs.promises.readFile(filePath);
-  const imagenHash = crypto.createHash('sha256').update(bytes).digest('hex');
-  const dataUrl = `data:${mime || 'image/jpeg'};base64,${bytes.toString('base64')}`;
-  const pide = normalizado === 'combustible'
-    ? 'La foto puede ser el ticket de la bomba o solo el voucher. Obligatorios: fecha_hora_ticket (ISO 8601 con zona -06:00 de México), costo_mxn y kilometraje (el del tablero, o el del ticket si el tablero no está; odometro_tablero y odometro_ticket van por separado si constan). litros y precio_litro son opcionales: null si el voucher no los trae. Extrae también estacion y folio si se leen.'
-    : 'La foto es el odómetro al inicio de la jornada. kilometraje y odometro_tablero son el mismo número. odometro_ticket, costo_mxn, litros, fecha_hora_ticket, precio_litro, estacion y folio van null.';
-  const response = await fetchImpl('https://api.openai.com/v1/chat/completions', {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      model,
-      messages: [{
-        role: 'user',
-        content: [
-          {
-            type: 'text',
-            text: `${pide} Si un dato no se lee, no lo inventes: ese campo null y su confianza null. Llena los campos que sí se lean aunque otros fallen. legible=false solo si falta fecha_hora_ticket, costo_mxn o kilometraje, con motivo en una frase corta. No marques ilegible solo porque falten litros o precio por litro. Confianza de cada campo leído: alta, media o baja.`,
-          },
-          { type: 'image_url', image_url: { url: dataUrl } },
-        ],
-      }],
-      response_format: {
-        type: 'json_schema',
-        json_schema: { name: 'lectura_evidencia', strict: true, schema: JSON_SCHEMA },
+  const imagenHash = crypto.createHash("sha256").update(bytes).digest("hex");
+  const dataUrl = `data:${mime || "image/jpeg"};base64,${bytes.toString("base64")}`;
+
+  const digitos =
+    'digitos_km es la transcripción exacta de los dígitos del kilometraje total junto a "km", sin agregar ni quitar dígitos. Ignora bloques separados a la izquierda (como grupos de ceros o trip/parcial), separadores de miles, agujas e íconos. Si cualquier dígito no se distingue con claridad o hay duda por reflejos o borrosidad, pon digitos_km en null, kilometraje en null y confianza en null; nunca adivines dígitos.';
+
+  const pide =
+    normalizado === "combustible"
+      ? `La foto puede ser el ticket de la bomba o el voucher. Obligatorios: fecha_hora_ticket (ISO 8601 con zona -06:00 de México), costo_mxn y kilometraje. ${digitos} odometro_tablero y odometro_ticket van por separado si constan, y kilometraje es el entero de digitos_km. litros y precio_litro son opcionales: null si no aparecen. Extrae estacion y folio si se leen. Una coma o punto de miles en un mismo número sí forma parte del valor; un espacio entre grupos separados del tablero no.`
+      : `La foto es el odómetro del vehículo. ${digitos} kilometraje y odometro_tablero deben coincidir exactamente con ese entero. odometro_ticket, costo_mxn, litros, fecha_hora_ticket, precio_litro, estacion y folio van null.`;
+
+  const response = await fetchImpl(
+    "https://api.openai.com/v1/chat/completions",
+    {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        "Content-Type": "application/json",
       },
-    }),
-  });
+      body: JSON.stringify({
+        model,
+        temperature: 0,
+        messages: [
+          {
+            role: "user",
+            content: [
+              {
+                type: "text",
+                text: `${pide} Si un dato no se lee con claridad, no lo inventes: deja el campo en null y su confianza en null. Llena los campos que sí se lean aunque otros fallen. legible=false solo si falta algún campo obligatorio o la imagen impide leerlo, con motivo breve. No marques ilegible solo porque falten litros o precio_litro. Confianza por campo leído: "alta" solo si todos los dígitos son nítidos y sin ambigüedad; "media" si hay ligera borrosidad o reflejo pero se distingue el valor; "baja" si hubo duda en algún carácter.`,
+              },
+              {
+                type: "image_url",
+                image_url: { url: dataUrl, detail: "high" },
+              },
+            ],
+          },
+        ],
+        response_format: {
+          type: "json_schema",
+          json_schema: {
+            name: "lectura_evidencia",
+            strict: true,
+            schema: JSON_SCHEMA,
+          },
+        },
+      }),
+    },
+  );
   const body = await response.json().catch(() => ({}));
   if (!response.ok) {
-    const err = new Error(body?.error?.message || 'No se pudo analizar la foto');
+    const err = new Error(
+      body?.error?.message || "No se pudo analizar la foto",
+    );
     err.status = 502;
     throw err;
   }
