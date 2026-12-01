@@ -50,6 +50,48 @@ function ordenDesdeBodega(paradaIds, matrix) {
   return nearestNeighbor([BODEGA_ID, ...paradaIds], matrix).filter((id) => id !== BODEGA_ID);
 }
 
+function angulo(centro, punto) {
+  return Math.atan2(Number(punto.lat) - Number(centro.lat), Number(punto.lng) - Number(centro.lng));
+}
+
+function giraHastaElFinal(lista, ultimo) {
+  const i = lista.findIndex((parada) => parada.id === ultimo.id);
+  return lista.slice(i + 1).concat(lista.slice(0, i + 1));
+}
+
+function costoVuelta(centro, lista) {
+  let total = metrosLinea(centro, lista[0]);
+  for (let i = 1; i < lista.length; i += 1) total += metrosLinea(lista[i - 1], lista[i]);
+  return total + metrosLinea(lista[lista.length - 1], centro);
+}
+
+function ordenCircular(paradas, bodega) {
+  const conPunto = [];
+  const sinPunto = [];
+  for (const parada of paradas || []) {
+    if (Number.isFinite(Number(parada.lat)) && Number.isFinite(Number(parada.lng))) conPunto.push(parada);
+    else sinPunto.push(parada);
+  }
+  if (conPunto.length <= 1) return (paradas || []).map((parada) => parada.id);
+  const centro = Number.isFinite(Number(bodega?.lat)) && Number.isFinite(Number(bodega?.lng))
+    ? bodega
+    : conPunto[0];
+  const ciclo = conPunto.slice().sort((a, b) => angulo(centro, a) - angulo(centro, b));
+  let cercano = ciclo[0];
+  let mejor = Infinity;
+  for (const parada of ciclo) {
+    const dist = metrosLinea(centro, parada);
+    if (dist < mejor) {
+      mejor = dist;
+      cercano = parada;
+    }
+  }
+  const horario = giraHastaElFinal(ciclo, cercano);
+  const antihorario = giraHastaElFinal(ciclo.slice().reverse(), cercano);
+  const elegido = costoVuelta(centro, horario) <= costoVuelta(centro, antihorario) ? horario : antihorario;
+  return [...elegido.map((parada) => parada.id), ...sinPunto.map((parada) => parada.id)];
+}
+
 function ordenSinPisarManual(rows, orderedIds) {
   const manual = (rows || []).filter((row) => row.orden_manual);
   const manualIds = new Set(manual.map((row) => row.id));
@@ -166,7 +208,7 @@ function insertarEnHueco(chain, nuevo, matrix, indexOf, byId, mezclada) {
   return out;
 }
 
-function ordenRuta(paradas, matrix, modo) {
+function ordenRuta(paradas, matrix, modo, bodega) {
   const ids = (paradas || []).map((parada) => parada.id);
   if (ids.length <= 1) return ids;
   const indexOf = indexOfIds(ids);
@@ -184,6 +226,7 @@ function ordenRuta(paradas, matrix, modo) {
     return chain;
   }
 
+  if (modo === 'circular') return ordenCircular(paradas, bodega);
   if (modo !== 'hora') return ordenDesdeBodega(ids, matrix);
 
   const manana = paradas.filter((parada) => franjaDeHorario(parada.horario) === 'manana').map((parada) => parada.id);
@@ -221,6 +264,7 @@ function asignacionesDeOrden(paradas, chain) {
 module.exports = {
   nearestNeighbor,
   ordenDesdeBodega,
+  ordenCircular,
   distanceMatrix,
   ordenSinPisarManual,
   matrizLinea,

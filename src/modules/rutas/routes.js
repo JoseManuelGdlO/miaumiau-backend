@@ -152,8 +152,8 @@ const asignarPedidosValidation = [
 
   body('prioridad')
     .optional()
-    .isIn(['hora', 'distancia'])
-    .withMessage('La prioridad debe ser hora o distancia'),
+    .isIn(['hora', 'distancia', 'circular'])
+    .withMessage('La prioridad debe ser hora, distancia o circular'),
 
   body('cierre')
     .optional()

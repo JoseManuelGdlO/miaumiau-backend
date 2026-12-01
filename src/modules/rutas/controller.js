@@ -946,7 +946,7 @@ class RutaController {
             ],
           });
           await ordenarUnaRuta(rutaParaOrden, {
-            prioridad: req.body.prioridad === 'hora' ? 'hora' : 'distancia',
+            prioridad: req.body.prioridad === 'hora' ? 'hora' : req.body.prioridad === 'circular' ? 'circular' : 'distancia',
           });
         } catch (ordenError) {
           log.warn('[RUTAS] No se pudo ordenar la ruta', { message: ordenError.message });
