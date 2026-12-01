@@ -955,8 +955,8 @@ async function ordenarUnaRuta(ruta, deps = {}) {
     }
   }
   if (!matrix) matrix = matrizLinea(stops);
-  const modo = deps.prioridad === 'hora' ? 'hora' : 'distancia';
-  const chain = ordenRuta(paradas, matrix, modo);
+  const modo = deps.prioridad === 'hora' ? 'hora' : deps.prioridad === 'circular' ? 'circular' : 'distancia';
+  const chain = ordenRuta(paradas, matrix, modo, origen);
   for (const item of asignacionesDeOrden(paradas, chain)) {
     const row = grupo.find((rp) => rp.id === item.id);
     if (!row) continue;

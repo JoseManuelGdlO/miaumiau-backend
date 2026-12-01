@@ -80,6 +80,21 @@ test('prioridad hora mete el pedido sin hora en el hueco corto', () => {
   expect(ordenRuta(paradas, matrix, 'hora')).toEqual(['A', 'B', 'C']);
 });
 
+test('en círculo el último pedido es el más cercano a la bodega', () => {
+  const { ordenRuta } = require('./route-order');
+  const bodega = { lat: 24, lng: -104 };
+  const paradas = [
+    { id: 21, lat: 24.2, lng: -103.7 },
+    { id: 1, lat: 24.01, lng: -104 },
+    { id: 10, lat: 23.95, lng: -104.08 },
+    { id: 18, lat: 24.08, lng: -103.85 },
+  ];
+  const orden = ordenRuta(paradas, [], 'circular', bodega);
+  expect(orden[orden.length - 1]).toBe(1);
+  expect(orden).toHaveLength(4);
+  expect(new Set(orden)).toEqual(new Set([21, 1, 10, 18]));
+});
+
 test('sin modo o con distancia ignora el corte de las 12:00', () => {
   const { ordenRuta } = require('./route-order');
   const matrix = [
