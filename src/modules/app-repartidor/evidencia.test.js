@@ -35,6 +35,27 @@ test('inicio se trata como odómetro y un tipo desconocido falla', () => {
   expect(() => normalizarTipo('whatsapp')).toThrow('Tipo de foto inválido');
 });
 
+test('el grupo junto a km manda: 000 1354 no es 13541', () => {
+  const decision = decidirLectura('odometro', lectura({
+    digitos_km: '000 1354',
+    kilometraje: 13541,
+    odometro_tablero: 13541,
+  }));
+  expect(decision.estado).toBe('validada');
+  expect(decision.kilometraje).toBe(1354);
+  expect(decision.odometro_tablero).toBe(1354);
+  expect(decision.confianza.kilometraje).toBe('media');
+});
+
+test('una coma de miles sigue siendo un solo kilometraje', () => {
+  const decision = decidirLectura('odometro', lectura({
+    digitos_km: '13,541',
+    kilometraje: 1354,
+    odometro_tablero: 1354,
+  }));
+  expect(decision.kilometraje).toBe(13541);
+});
+
 test('una lectura completa del odómetro queda validada', () => {
   const decision = decidirLectura('odometro', lectura({
     kilometraje: 182249,
