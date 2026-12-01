@@ -918,27 +918,9 @@ const bodegaCache = new Map();
 async function coordsBodega(ruta, apiKey, deps = {}) {
   const ciudadId = ruta?.fkid_ciudad || ruta?.ciudad?.id;
   if (ciudadId != null && bodegaCache.has(ciudadId)) return bodegaCache.get(ciudadId);
-  const db = getModels(deps);
-  let ciudad = ruta?.ciudad;
-  if (!ciudad && ciudadId && typeof db.City?.findByPk === 'function') {
-    ciudad = await db.City.findByPk(ciudadId, {
-      attributes: ['id', 'nombre', 'departamento', 'direccion_operaciones'],
-    });
-  }
-  const dir = String(ciudad?.direccion_operaciones || '').trim();
-  if (!dir) return null;
-  const maps = deps.resolver || require('../maps/controller');
-  const punto = await maps.resolverDireccion({
-    address: dir,
-    ciudad: ciudad.nombre,
-    estado: ciudad.departamento,
-  }, apiKey);
-  if (!punto || punto.aproximado) return null;
-  const lat = Number(punto.lat);
-  const lng = Number(punto.lng);
-  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
-  const coords = { lat, lng };
-  if (ciudadId != null) bodegaCache.set(ciudadId, coords);
+  const { coordsBodegaRuta } = require('../maps/google');
+  const coords = await coordsBodegaRuta(ruta, { ...deps, apiKey });
+  if (ciudadId != null && coords) bodegaCache.set(ciudadId, coords);
   return coords;
 }
 

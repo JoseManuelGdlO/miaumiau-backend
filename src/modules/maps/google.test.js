@@ -189,6 +189,39 @@ test('con regresa_bodega el destino de Directions es la bodega', async () => {
   expect(params.waypoints).toBe('24.02,-104.66|24.03,-104.67');
 });
 
+test('si el pin estricto falla, la bodega igual abre y cierra la ruta', async () => {
+  const httpGet = jest.fn(async (url) => {
+    if (String(url).includes('geocode')) {
+      return { data: { status: 'OK', results: [{ geometry: { location: { lat: 24.01, lng: -104.65 } } }] } };
+    }
+    return {
+      data: {
+        status: 'OK',
+        routes: [{ overview_polyline: { points: GOOGLE_LINE }, legs: [{ distance: { value: 1200 }, duration: { value: 180 } }] }],
+      },
+    };
+  });
+  const ruta = {
+    id: 14,
+    regresa_bodega: true,
+    ciudad: { nombre: 'Durango', departamento: 'Durango', direccion_operaciones: 'Calle Bodega 10' },
+    pedidos: [
+      { orden_entrega: 1, lat: 24.02, lng: -104.66 },
+      { orden_entrega: 2, lat: 24.03, lng: -104.67 },
+    ],
+    update: jest.fn(async (patch) => Object.assign(ruta, patch)),
+  };
+  await refrescarPolylineRuta(ruta, {
+    apiKey: 'k',
+    httpGet,
+    resolver: { resolverDireccion: async () => null },
+  });
+  const dir = httpGet.mock.calls.find((call) => String(call[0]).includes('directions'));
+  expect(dir[1].params.origin).toBe('24.01,-104.65');
+  expect(dir[1].params.destination).toBe('24.01,-104.65');
+  expect(dir[1].params.waypoints).toBe('24.02,-104.66|24.03,-104.67');
+});
+
 test('sin regresa_bodega el destino de Directions es la última parada', async () => {
   const httpGet = jest.fn(async () => ({
     data: {

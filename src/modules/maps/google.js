@@ -9,6 +9,7 @@ const GPS_FRESCO_MS = 5 * 60 * 1000;
 const ETA_CACHE_MS = 30 * 1000;
 const etaCache = new Map();
 const navCache = new Map();
+const bodegaPuntoCache = new Map();
 const BLOQUEADOS = new Set(['OVER_QUERY_LIMIT', 'REQUEST_DENIED']);
 
 function decodePolyline(encoded) {
@@ -216,6 +217,8 @@ async function coordsBodegaRuta(ruta, deps = {}) {
   }
   const dir = String(ciudad?.direccion_operaciones || '').trim();
   if (!dir) return null;
+  const cacheKey = `${ruta?.fkid_ciudad || ciudad?.id || dir}:${dir}`;
+  if (bodegaPuntoCache.has(cacheKey)) return bodegaPuntoCache.get(cacheKey);
   const apiKey = deps.apiKey || process.env.GOOGLE_MAPS_API_KEY;
   if (!apiKey) return null;
   const maps = deps.resolver || require('./controller');
@@ -224,8 +227,24 @@ async function coordsBodegaRuta(ruta, deps = {}) {
     ciudad: ciudad.nombre,
     estado: ciudad.departamento,
   }, apiKey);
-  if (!punto || punto.aproximado) return null;
-  return puntoDe(punto);
+  const fino = punto && !punto.aproximado ? puntoDe(punto) : null;
+  const resuelto = fino || await geocodeSuelto(dir, ciudad, apiKey, deps.httpGet, deps);
+  if (resuelto) bodegaPuntoCache.set(cacheKey, resuelto);
+  return resuelto;
+}
+
+async function geocodeSuelto(dir, ciudad, apiKey, httpGet, deps) {
+  const address = [dir, ciudad?.nombre, ciudad?.departamento, 'México'].filter(Boolean).join(', ');
+  const response = await mapsRequest('https://maps.googleapis.com/maps/api/geocode/json', {
+    address,
+    key: apiKey,
+    region: 'mx',
+  }, httpGet, deps);
+  const loc = response?.data?.status === 'OK' ? response.data.results?.[0]?.geometry?.location : null;
+  const punto = puntoDe(loc);
+  if (!punto) return null;
+  if (Math.abs(punto.lat - 24.0277) < 0.0003 && Math.abs(punto.lng + 104.6532) < 0.0003) return null;
+  return punto;
 }
 
 async function refrescarPolylineRuta(ruta, deps = {}) {
@@ -398,6 +417,7 @@ module.exports = {
   geometriaCached,
   asegurarPolyline,
   refrescarPolylineRuta,
+  coordsBodegaRuta,
   etaProxima,
   construirTrazado,
   geocodePedido,
