@@ -7,6 +7,7 @@ const {
   asegurarPolyline,
   refrescarPolylineRuta,
   tourPorTiempo,
+  geometriaDeCadena,
   GPS_FRESCO_MS,
 } = require('./google');
 
@@ -252,16 +253,17 @@ test('tourPorTiempo reordena con waypoint_order y suma los legs', async () => {
   expect(httpGet.mock.calls[0][1].params.waypoints).toBe('optimize:true|24.1,-104.1|24.2,-104.2');
 });
 
-test('tourPorTiempo sin regreso deja el pin más lejano al final', async () => {
+test('tourPorTiempo sin regreso sigue el orden de Google y quita el leg de vuelta', async () => {
   const httpGet = jest.fn(async () => ({
     data: {
       status: 'OK',
       routes: [{
         overview_polyline: { points: GOOGLE_LINE },
-        waypoint_order: [0],
+        waypoint_order: [1, 0],
         legs: [
           { distance: { value: 800 }, duration: { value: 60 } },
           { distance: { value: 400 }, duration: { value: 60 } },
+          { distance: { value: 200 }, duration: { value: 30 } },
         ],
       }],
     },
@@ -270,13 +272,44 @@ test('tourPorTiempo sin regreso deja el pin más lejano al final', async () => {
     origen: { lat: 24, lng: -104 },
     paradas: [
       { id: 'cerca', lat: 24.01, lng: -104.01 },
-      { id: 'lejos', lat: 24.3, lng: -104.3 },
+      { id: 'oeste', lat: 24.02, lng: -104.3 },
     ],
     regresaBodega: false,
   }, 'k', httpGet, { mapsApagada: false });
-  expect(tour.chain[tour.chain.length - 1]).toBe('lejos');
-  expect(httpGet.mock.calls[0][1].params.destination).toBe('24.3,-104.3');
-  expect(httpGet.mock.calls[0][1].params.waypoints).toBe('optimize:true|24.01,-104.01');
+  expect(tour.chain).toEqual(['oeste', 'cerca']);
+  expect(tour.minutos).toBe(2);
+  expect(tour.km).toBe(1.2);
+  expect(httpGet.mock.calls[0][1].params.destination).toBe('24,-104');
+  expect(httpGet.mock.calls[0][1].params.waypoints).toBe('optimize:true|24.01,-104.01|24.02,-104.3');
+});
+
+test('geometriaDeCadena pide Directions de esa cadena y suma los legs', async () => {
+  const httpGet = jest.fn(async () => ({
+    data: {
+      status: 'OK',
+      routes: [{
+        overview_polyline: { points: GOOGLE_LINE },
+        legs: [
+          { distance: { value: 1000 }, duration: { value: 120 } },
+          { distance: { value: 2500 }, duration: { value: 240 } },
+        ],
+      }],
+    },
+  }));
+  const geo = await geometriaDeCadena({
+    origen: { lat: 24, lng: -104 },
+    paradas: [
+      { id: 'A', lat: 24.1, lng: -104.1 },
+      { id: 'B', lat: 24.2, lng: -104.2 },
+    ],
+    chain: ['B', 'A'],
+    regresaBodega: false,
+  }, 'k', httpGet, { mapsApagada: false });
+  expect(geo.minutos).toBe(6);
+  expect(geo.km).toBe(3.5);
+  expect(httpGet.mock.calls[0][1].params.origin).toBe('24,-104');
+  expect(httpGet.mock.calls[0][1].params.destination).toBe('24.1,-104.1');
+  expect(httpGet.mock.calls[0][1].params.waypoints).toBe('24.2,-104.2');
 });
 
 test('sin regresa_bodega el destino de Directions es la última parada', async () => {
