@@ -388,6 +388,8 @@ function toPedidoDia({ pedido, rutaPedido, ruta }) {
     metodo_pago: pedido.metodo_pago || null,
     orden_entrega: rutaPedido.orden_entrega ?? null,
     ruta_id: ruta?.id ?? null,
+    tiempo_estimado: Number(ruta?.tiempo_estimado) || null,
+    distancia_estimada: Number(ruta?.distancia_estimada) || null,
     lat: Number(rutaPedido.lat) || Number(pedido.cliente?.lat) || null,
     lng: Number(rutaPedido.lng) || Number(pedido.cliente?.lng) || null,
     repartidor: repartidorDto(ruta?.repartidor),

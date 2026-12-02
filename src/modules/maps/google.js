@@ -96,7 +96,7 @@ async function mapsRequest(url, params, httpGet, deps = {}) {
   return response;
 }
 
-async function obtenerGeometriaRuta({ origen, destino, waypoints }, apiKey, httpGet, deps = {}) {
+async function obtenerGeometriaRuta({ origen, destino, waypoints, optimize }, apiKey, httpGet, deps = {}) {
   const from = puntoDe(origen);
   const to = puntoDe(destino);
   if (!from || !to || !apiKey) return null;
@@ -107,7 +107,11 @@ async function obtenerGeometriaRuta({ origen, destino, waypoints }, apiKey, http
     key: apiKey,
   };
   const vias = (waypoints || []).map(puntoDe).filter(Boolean);
-  if (vias.length) params.waypoints = vias.map((punto) => `${punto.lat},${punto.lng}`).join('|');
+  if (vias.length) {
+    const parts = vias.map((punto) => `${punto.lat},${punto.lng}`);
+    if (optimize) parts.unshift('optimize:true');
+    params.waypoints = parts.join('|');
+  }
   const response = await mapsRequest('https://maps.googleapis.com/maps/api/directions/json', params, httpGet, deps);
   const route = response?.data?.status === 'OK' ? response.data.routes?.[0] : null;
   if (!route) return null;
@@ -118,7 +122,52 @@ async function obtenerGeometriaRuta({ origen, destino, waypoints }, apiKey, http
   }));
   const km = Math.round(legs.reduce((suma, leg) => suma + leg.km, 0) * 100) / 100;
   const minutos = legs.reduce((suma, leg) => suma + leg.minutos, 0);
-  return { encoded, puntos: decodePolyline(encoded), km, minutos, legs };
+  const waypoint_order = Array.isArray(route.waypoint_order) ? route.waypoint_order : [];
+  return { encoded, puntos: decodePolyline(encoded), km, minutos, legs, waypoint_order };
+}
+
+function masLejos(origen, paradas) {
+  let best = paradas[0];
+  let bestD = -1;
+  for (const parada of paradas) {
+    const d = Math.hypot(Number(parada.lat) - origen.lat, Number(parada.lng) - origen.lng);
+    if (d > bestD) {
+      bestD = d;
+      best = parada;
+    }
+  }
+  return best;
+}
+
+async function tourPorTiempo({ origen, paradas, regresaBodega }, apiKey, httpGet, deps = {}) {
+  const from = puntoDe(origen);
+  const stops = (paradas || []).filter((parada) => parada && parada.id != null && puntoDe(parada));
+  if (!from || !stops.length || stops.length > 25) return null;
+  let destino = from;
+  let vias = stops;
+  if (!regresaBodega) {
+    // shortcut: el final es el pin más lejano; se cambia el día que haga falta un final libre de verdad
+    destino = masLejos(from, stops);
+    vias = stops.filter((parada) => parada !== destino);
+  }
+  const geo = await obtenerGeometriaRuta({
+    origen: from,
+    destino,
+    waypoints: vias,
+    optimize: Boolean(vias.length),
+  }, apiKey, httpGet, deps);
+  if (!geo) return null;
+  const order = geo.waypoint_order.length === vias.length ? geo.waypoint_order : vias.map((_, i) => i);
+  const chain = order.map((index) => vias[index]).filter(Boolean);
+  if (!regresaBodega) chain.push(destino);
+  if (chain.length !== stops.length) return null;
+  return {
+    chain: chain.map((parada) => parada.id),
+    encoded: geo.encoded,
+    km: geo.km,
+    minutos: geo.minutos,
+    puntos: geo.puntos,
+  };
 }
 
 async function calcularETA({ origen, destinos }, apiKey, httpGet, deps = {}) {
@@ -413,6 +462,7 @@ module.exports = {
   normalizarDir,
   mapsRequest,
   obtenerGeometriaRuta,
+  tourPorTiempo,
   calcularETA,
   geometriaCached,
   asegurarPolyline,

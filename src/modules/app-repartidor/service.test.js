@@ -343,6 +343,8 @@ test('obtenerJornada geocodifica paradas sin pin y manda el trazado', async () =
         findAll: async () => [{
           estado: 'planificada',
           polyline_encoded: '_p~iF~ps|U_ulLnnqC_mqNvxq`@',
+          tiempo_estimado: 200,
+          distancia_estimada: 62,
           pedidos: [parada],
         }],
       },
@@ -352,6 +354,8 @@ test('obtenerJornada geocodifica paradas sin pin y manda el trazado', async () =
     expect.objectContaining({ lat: 24.024, lng: -104.67, orden_entrega: 1 }),
   ]);
   expect(data.polyline_encoded).toBe('_p~iF~ps|U_ulLnnqC_mqNvxq`@');
+  expect(data.tiempo_estimado).toBe(200);
+  expect(data.distancia_estimada).toBe(62);
   expect(parada.update).toHaveBeenCalledWith({ lat: 24.024, lng: -104.67 });
 });
 

@@ -280,12 +280,14 @@ function esCentroCiudad(punto) {
     && Math.abs(punto.lng + 104.6532) < 0.0003;
 }
 
-function polylineDelDia(rutas) {
-  for (const ruta of rutas || []) {
-    if (ruta.estado === 'cancelada') continue;
-    if (ruta.polyline_encoded) return ruta.polyline_encoded;
-  }
-  return null;
+function geoDelDia(rutas) {
+  const viva = (rutas || []).find((ruta) => ruta.estado !== 'cancelada' && ruta.polyline_encoded)
+    || (rutas || []).find((ruta) => ruta.estado !== 'cancelada');
+  return {
+    polyline_encoded: viva?.polyline_encoded || null,
+    tiempo_estimado: Number(viva?.tiempo_estimado) || 0,
+    distancia_estimada: Number(viva?.distancia_estimada) || 0,
+  };
 }
 
 async function asegurarCoordsRuta(rutas, deps = {}) {
@@ -355,7 +357,9 @@ function resumenDesdeRutas(rutas) {
 
 async function resumenPedidosDelDia(deps = {}) {
   const db = getModels(deps);
-  if (typeof db.Ruta?.findAll !== 'function') return { pedidos: [], polyline_encoded: null };
+  if (typeof db.Ruta?.findAll !== 'function') {
+    return { pedidos: [], polyline_encoded: null, tiempo_estimado: 0, distancia_estimada: 0 };
+  }
   const rutas = await db.Ruta.findAll({
     where: {
       fkid_repartidor: deps.repartidorId,
@@ -387,7 +391,7 @@ async function resumenPedidosDelDia(deps = {}) {
   await asegurarCoordsRuta(rutas, deps);
   return {
     pedidos: resumenDesdeRutas(rutas),
-    polyline_encoded: polylineDelDia(rutas),
+    ...geoDelDia(rutas),
   };
 }
 
@@ -610,7 +614,7 @@ async function refrescarCargaEnValidacion(deps = {}) {
 
 async function obtenerJornada(deps = {}) {
   const jornada = await loadJornada(deps, { findOrCreate: false });
-  const { pedidos, polyline_encoded } = await resumenPedidosDelDia(deps);
+  const { pedidos, polyline_encoded, tiempo_estimado, distancia_estimada } = await resumenPedidosDelDia(deps);
   if (!jornada || jornada.estado === 'borrador') {
     const calculo = await calcularCargaDelDia(deps);
     const extras = lineasExtra(jornada).map(cargaDto);
@@ -621,6 +625,8 @@ async function obtenerJornada(deps = {}) {
       cargas: agruparCargasLeidas([...calculo.lineas, ...extras]),
       pedidos,
       polyline_encoded,
+      tiempo_estimado,
+      distancia_estimada,
       cobros: [],
       evidencias: resumenEvidencias(null),
     };
@@ -658,6 +664,8 @@ async function obtenerJornada(deps = {}) {
     cargas: agruparCargasLeidas((raw.cargas || []).map(cargaDto)),
     pedidos,
     polyline_encoded,
+    tiempo_estimado,
+    distancia_estimada,
     cobros: await cobrosDtoDelDia(deps),
     evidencias: resumenEvidencias(raw.evidencias),
   };
@@ -944,19 +952,41 @@ async function ordenarUnaRuta(ruta, deps = {}) {
   }));
   const origen = bodega || paradas.find((parada) => Number.isFinite(parada.lat) && Number.isFinite(parada.lng));
   if (!origen) return;
-  const stops = [origen, ...paradas.map((parada) => ({ lat: parada.lat, lng: parada.lng }))];
-  let matrix = null;
+  const modo = deps.prioridad === 'hora' ? 'hora' : deps.prioridad === 'circular' ? 'circular' : 'distancia';
+  const sinManual = !paradas.some((parada) => parada.orden_manual);
   const { mapsApagada } = require('../maps/apagada');
-  if (apiKey && !(await mapsApagada(deps))) {
+  let chain = null;
+  let tour = null;
+  if (modo === 'distancia' && sinManual && bodega && paradas.length <= 25
+      && paradas.every((parada) => Number.isFinite(parada.lat) && Number.isFinite(parada.lng))) {
     try {
-      matrix = await distanceMatrix(stops, apiKey, deps.distanceMatrixGet);
+      if (apiKey && !(await mapsApagada(deps))) {
+        const { tourPorTiempo } = require('../maps/google');
+        tour = await tourPorTiempo({
+          origen: bodega,
+          paradas,
+          regresaBodega: Boolean(ruta.regresa_bodega),
+        }, apiKey, deps.httpGet, deps);
+        if (tour?.chain?.length === paradas.length) chain = tour.chain;
+      }
     } catch {
-      matrix = null;
+      tour = null;
     }
   }
-  if (!matrix) matrix = matrizLinea(stops);
-  const modo = deps.prioridad === 'hora' ? 'hora' : deps.prioridad === 'circular' ? 'circular' : 'distancia';
-  const chain = ordenRuta(paradas, matrix, modo, origen);
+  if (!chain) {
+    const stops = [origen, ...paradas.map((parada) => ({ lat: parada.lat, lng: parada.lng }))];
+    let matrix = null;
+    if (apiKey && !(await mapsApagada(deps))) {
+      try {
+        matrix = await distanceMatrix(stops, apiKey, deps.distanceMatrixGet);
+      } catch {
+        matrix = null;
+      }
+    }
+    if (!matrix) matrix = matrizLinea(stops);
+    chain = ordenRuta(paradas, matrix, modo, origen);
+    tour = null;
+  }
   for (const item of asignacionesDeOrden(paradas, chain)) {
     const row = grupo.find((rp) => rp.id === item.id);
     if (!row) continue;
@@ -964,6 +994,22 @@ async function ordenarUnaRuta(ruta, deps = {}) {
     if (item.franja && row.franja !== item.franja) patch.franja = item.franja;
     if (typeof row.update === 'function') await row.update(patch);
     else Object.assign(row, patch);
+  }
+  if (tour?.encoded && bodega && typeof ruta.update === 'function') {
+    const { hashParadas } = require('../maps/google');
+    const byId = new Map(paradas.map((parada) => [parada.id, parada]));
+    const puntos = [{ orden: 0, lat: bodega.lat, lng: bodega.lng }];
+    chain.forEach((id, index) => {
+      const parada = byId.get(id);
+      if (parada) puntos.push({ orden: index + 1, lat: parada.lat, lng: parada.lng });
+    });
+    if (ruta.regresa_bodega) puntos.push({ orden: 999, lat: bodega.lat, lng: bodega.lng });
+    await ruta.update({
+      polyline_encoded: tour.encoded,
+      polyline_hash: hashParadas(puntos),
+      distancia_estimada: tour.km,
+      tiempo_estimado: tour.minutos,
+    });
   }
 }
 
