@@ -148,6 +148,19 @@ test('más rápida no sale de la zona mientras quede un pedido al lado', () => {
   expect(orden[2]).toBe('lejos');
 });
 
+test('orientarAlSur deja la colonia al salir y recorre el sur antes que el norte', () => {
+  const { orientarAlSur } = require('./route-order');
+  const paradas = [
+    { id: 1, lat: 24.02, lng: -104.70 },
+    { id: 2, lat: 24.012, lng: -104.70 },
+    { id: 3, lat: 24.05, lng: -104.66 },
+    { id: 4, lat: 24.04, lng: -104.65 },
+    { id: 21, lat: 23.99, lng: -104.66 },
+    { id: 20, lat: 23.995, lng: -104.65 },
+  ];
+  expect(orientarAlSur([1, 2, 3, 4, 20, 21], paradas)).toEqual([1, 2, 21, 20, 4, 3]);
+});
+
 test('sin modo o con distancia ignora el corte de las 12:00', () => {
   const { ordenRuta } = require('./route-order');
   const matrix = [
