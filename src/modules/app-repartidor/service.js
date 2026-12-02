@@ -31,7 +31,7 @@ const { ensureDeliveryCode } = require('./assignCode');
 const { sendWhatsAppTemplate, WHATSAPP_TEMPLATE_LANGUAGE } = require('../../utils/whatsapp');
 const { formatPhoneForWhatsApp } = require('../../services/whatsappWindowService');
 const { reemplazarSaldo, descontarEntrega, anotarAjuste } = require('./inventario-vehiculo');
-const { distanceMatrix, matrizLinea, ordenRuta, asignacionesDeOrden } = require('./route-order');
+const { distanceMatrix, matrizLinea, ordenRuta, orientarAlSur, asignacionesDeOrden } = require('./route-order');
 const { ventanaDeHorario } = require('../pedidos/horario');
 const jornadaPaquetes = require('./jornada-paquetes');
 const { analizarFoto, decidirLectura, historialDesde, marcasDeTiempo, normalizarTipo, resumenEvidencias } = require('./evidencia');
@@ -988,6 +988,11 @@ async function ordenarUnaRuta(ruta, deps = {}) {
     if (!matrix) matrix = matrizLinea(stops);
     chain = ordenRuta(paradas, matrix, modo, origen);
     tour = null;
+  }
+  if ((modo === 'distancia' || modo === 'circular') && chain) {
+    const orientada = orientarAlSur(chain, paradas);
+    if (tour && orientada.some((id, index) => id !== chain[index])) tour = { ...tour, encoded: '' };
+    chain = orientada;
   }
   for (const item of asignacionesDeOrden(paradas, chain)) {
     const row = grupo.find((rp) => rp.id === item.id);

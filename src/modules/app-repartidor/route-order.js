@@ -87,6 +87,21 @@ function metrosLinea(a, b) {
   return Math.hypot(kmLat, kmLng) * 1000;
 }
 
+function orientarAlSur(ids, paradas) {
+  const byId = new Map((paradas || []).map((parada) => [parada.id, parada]));
+  const chain = (ids || []).filter((id) => byId.has(id));
+  if (chain.length < 3) return chain;
+  const primero = byId.get(chain[0]);
+  let corte = 1;
+  while (corte < chain.length && metrosLinea(primero, byId.get(chain[corte])) <= CERCA_M) corte += 1;
+  if (corte >= chain.length - 1) return chain;
+  const resto = chain.slice(corte);
+  const a = byId.get(resto[0]);
+  const b = byId.get(resto[resto.length - 1]);
+  if (a && b && Number(a.lat) > Number(b.lat)) return chain.slice(0, corte).concat(resto.reverse());
+  return chain;
+}
+
 function centroDe(puntos) {
   return {
     lat: puntos.reduce((suma, punto) => suma + Number(punto.lat), 0) / puntos.length,
@@ -316,6 +331,7 @@ module.exports = {
   ordenSinPisarManual,
   matrizLinea,
   ordenRuta,
+  orientarAlSur,
   asignacionesDeOrden,
   BODEGA_ID,
 };
