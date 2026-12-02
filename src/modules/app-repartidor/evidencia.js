@@ -596,7 +596,7 @@ async function analizarFoto({
       },
       body: JSON.stringify({
         model,
-        temperature: 0,
+        temperature: 1,
         messages: [
           {
             role: "user",
