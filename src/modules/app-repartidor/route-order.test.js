@@ -95,6 +95,46 @@ test('en círculo el más cercano a la bodega va primero y no cierra en el más 
   expect(new Set(orden)).toEqual(new Set([21, 1, 10, 18]));
 });
 
+test('en círculo sube al norte y cierra del lado de la bodega, no en el noreste', () => {
+  const { ordenRuta } = require('./route-order');
+  const bodega = { lat: 24.018, lng: -104.696 };
+  const paradas = [
+    { id: 'Aconcagua', lat: 24.0152685, lng: -104.698968 },
+    { id: 'Mimbres', lat: 24.0115074, lng: -104.7132669 },
+    { id: 'Aguacate', lat: 24.0258598, lng: -104.6977669 },
+    { id: 'Doroteo', lat: 24.0325685, lng: -104.6919024 },
+    { id: 'SanAntonio', lat: 24.0644147, lng: -104.5854209 },
+    { id: 'Alika', lat: 23.9972472, lng: -104.6923096 },
+    { id: 'Coyuquilla', lat: 24.0016559, lng: -104.6050223 },
+  ];
+  const orden = ordenRuta(paradas, [], 'circular', bodega);
+  expect(orden[0]).toBe('Aconcagua');
+  expect(orden.indexOf('Mimbres')).toBeLessThan(3);
+  expect(orden.indexOf('Aguacate')).toBeLessThan(orden.indexOf('SanAntonio'));
+  expect(orden.indexOf('SanAntonio')).toBeLessThan(orden.indexOf('Coyuquilla'));
+  expect(orden[orden.length - 1]).not.toBe('SanAntonio');
+});
+
+test('más rápida hace el oeste al salir, sigue al norte y termina en el sur', () => {
+  const { ordenRuta } = require('./route-order');
+  const bodega = { lat: 24.018, lng: -104.696 };
+  const paradas = [
+    { id: 'Aconcagua', lat: 24.0152685, lng: -104.698968 },
+    { id: 'Mimbres', lat: 24.0115074, lng: -104.7132669 },
+    { id: 'Aguacate', lat: 24.0258598, lng: -104.6977669 },
+    { id: 'Doroteo', lat: 24.0325685, lng: -104.6919024 },
+    { id: 'SanAntonio', lat: 24.0644147, lng: -104.5854209 },
+    { id: 'Alika', lat: 23.9972472, lng: -104.6923096 },
+    { id: 'Coyuquilla', lat: 24.0016559, lng: -104.6050223 },
+  ];
+  const orden = ordenRuta(paradas, [], 'distancia', bodega);
+  expect(orden[0]).toBe('Aconcagua');
+  expect(orden.indexOf('Mimbres')).toBeLessThan(orden.indexOf('Doroteo'));
+  expect(orden.indexOf('Alika')).toBeLessThan(orden.indexOf('SanAntonio'));
+  expect(orden.indexOf('SanAntonio')).toBeLessThan(orden.indexOf('Coyuquilla'));
+  expect(orden[orden.length - 1]).toBe('Coyuquilla');
+});
+
 test('más rápida no sale de la zona mientras quede un pedido al lado', () => {
   const { ordenRuta } = require('./route-order');
   const bodega = { lat: 24, lng: -104 };

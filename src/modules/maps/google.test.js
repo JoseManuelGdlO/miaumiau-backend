@@ -6,6 +6,7 @@ const {
   geocodePedido,
   asegurarPolyline,
   refrescarPolylineRuta,
+  tourPorTiempo,
   GPS_FRESCO_MS,
 } = require('./google');
 
@@ -220,6 +221,62 @@ test('si el pin estricto falla, la bodega igual abre y cierra la ruta', async ()
   expect(dir[1].params.origin).toBe('24.01,-104.65');
   expect(dir[1].params.destination).toBe('24.01,-104.65');
   expect(dir[1].params.waypoints).toBe('24.02,-104.66|24.03,-104.67');
+});
+
+test('tourPorTiempo reordena con waypoint_order y suma los legs', async () => {
+  const httpGet = jest.fn(async () => ({
+    data: {
+      status: 'OK',
+      routes: [{
+        overview_polyline: { points: GOOGLE_LINE },
+        waypoint_order: [1, 0],
+        legs: [
+          { distance: { value: 1000 }, duration: { value: 120 } },
+          { distance: { value: 2000 }, duration: { value: 180 } },
+          { distance: { value: 500 }, duration: { value: 60 } },
+        ],
+      }],
+    },
+  }));
+  const tour = await tourPorTiempo({
+    origen: { lat: 24, lng: -104 },
+    paradas: [
+      { id: 'A', lat: 24.1, lng: -104.1 },
+      { id: 'B', lat: 24.2, lng: -104.2 },
+    ],
+    regresaBodega: true,
+  }, 'k', httpGet, { mapsApagada: false });
+  expect(tour.chain).toEqual(['B', 'A']);
+  expect(tour.minutos).toBe(6);
+  expect(tour.km).toBe(3.5);
+  expect(httpGet.mock.calls[0][1].params.waypoints).toBe('optimize:true|24.1,-104.1|24.2,-104.2');
+});
+
+test('tourPorTiempo sin regreso deja el pin más lejano al final', async () => {
+  const httpGet = jest.fn(async () => ({
+    data: {
+      status: 'OK',
+      routes: [{
+        overview_polyline: { points: GOOGLE_LINE },
+        waypoint_order: [0],
+        legs: [
+          { distance: { value: 800 }, duration: { value: 60 } },
+          { distance: { value: 400 }, duration: { value: 60 } },
+        ],
+      }],
+    },
+  }));
+  const tour = await tourPorTiempo({
+    origen: { lat: 24, lng: -104 },
+    paradas: [
+      { id: 'cerca', lat: 24.01, lng: -104.01 },
+      { id: 'lejos', lat: 24.3, lng: -104.3 },
+    ],
+    regresaBodega: false,
+  }, 'k', httpGet, { mapsApagada: false });
+  expect(tour.chain[tour.chain.length - 1]).toBe('lejos');
+  expect(httpGet.mock.calls[0][1].params.destination).toBe('24.3,-104.3');
+  expect(httpGet.mock.calls[0][1].params.waypoints).toBe('optimize:true|24.01,-104.01');
 });
 
 test('sin regresa_bodega el destino de Directions es la última parada', async () => {

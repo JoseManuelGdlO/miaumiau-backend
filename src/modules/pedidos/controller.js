@@ -14,8 +14,24 @@ const { precioLista } = require('../inventarios/precio');
 const { Logger } = require('../../utils/logger');
 
 const stockDb = { Inventario, Paquete, ProductoPaquete };
-
 const log = new Logger('Pedidos');
+
+async function aplicarPromoGuardada(pedido, lineas, subtotal) {
+  try {
+    const codigo = typeof pedido.codigo_promocion === 'string' ? pedido.codigo_promocion.trim() : '';
+    const cliente = pedido.fkid_cliente ? await Cliente.findByPk(pedido.fkid_cliente) : null;
+    let monto = 0;
+    if (codigo) {
+      const promotion = await Promotion.findByCode(codigo);
+      if (promotion && promotion.isActive() && aplicaACliente(promotion, Boolean(cliente?.es_distribuidor))) {
+        monto = montoDescuento(promotion, basePromo(promotion, lineas, subtotal));
+      }
+    }
+    if (monto > 0 || Number(pedido.descuento) > 0) await pedido.aplicarDescuento(monto);
+  } catch (descuentoError) {
+    log.error('Error al aplicar descuento de promoción:', descuentoError);
+  }
+}
 
 // Funciones helper para normalizar teléfonos
 const normalizePhone = (value) => {
@@ -896,19 +912,7 @@ class PedidoController {
 
       // Actualizar subtotal del pedido
       await pedido.actualizarSubtotal(subtotal);
-      if (codigoPromocionNormalizado) {
-        try {
-          const promotion = await Promotion.findByCode(codigoPromocionNormalizado);
-          if (promotion && promotion.isActive && promotion.isActive()) {
-            if (aplicaACliente(promotion, Boolean(cliente?.es_distribuidor))) {
-              const monto = montoDescuento(promotion, basePromo(promotion, lineasPromo, subtotal));
-              if (monto > 0) await pedido.aplicarDescuento(monto);
-            }
-          }
-        } catch (descuentoError) {
-          log.error('Error al aplicar descuento de promoción:', descuentoError);
-        }
-      }
+      await aplicarPromoGuardada(pedido, lineasPromo, subtotal);
 
       // Actualizar conversaciones relacionadas con el pedido creado
       // Buscar conversaciones que tengan el teléfono del cliente y actualizarlas con el id_pedido
@@ -1211,6 +1215,13 @@ class PedidoController {
           await pedido.actualizarSubtotal(subtotalPaquetes);
         }
       }
+
+      const lineasPromo = await ProductoPedido.findAll({
+        where: { fkid_pedido: pedido.id, baja_logica: false },
+        attributes: ['fkid_producto', 'cantidad', 'precio_total'],
+      });
+      await pedido.reload();
+      await aplicarPromoGuardada(pedido, lineasPromo, Number(pedido.subtotal) || 0);
 
       // Obtener el pedido actualizado con sus relaciones
       const pedidoActualizado = await Pedido.findByPk(id, {

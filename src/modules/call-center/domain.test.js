@@ -121,7 +121,7 @@ test('el teléfono prefiere la referencia y el dto no lleva código', () => {
       cliente: { nombre_completo: 'Ana', telefono: '618222', lat: 24.02, lng: -104.65 },
     },
     rutaPedido: { id: 9, estado_entrega: 'pendiente' },
-    ruta: { fkid_ciudad: 2, fkid_repartidor: 3, repartidor: { id: 3, nombre_completo: 'Luis', lat_actual: 24.01, lng_actual: -104.64 } },
+    ruta: { fkid_ciudad: 2, fkid_repartidor: 3, tiempo_estimado: 200, distancia_estimada: 62, repartidor: { id: 3, nombre_completo: 'Luis', lat_actual: 24.01, lng_actual: -104.64 } },
   });
   expect(dia.telefono).toBe('618111');
   expect(dia.repartidor.lat).toBe(24.01);
@@ -130,6 +130,8 @@ test('el teléfono prefiere la referencia y el dto no lleva código', () => {
   expect(dia.lng).toBe(-104.65);
   expect(dia.codigo_entrega).toBeUndefined();
   expect(dia.ciudad_id).toBe(2);
+  expect(dia.tiempo_estimado).toBe(200);
+  expect(dia.distancia_estimada).toBe(62);
   expect(dia.modificado).toBe(false);
   expect(dia.comprobante_url).toBeNull();
   expect(dia.total).toBe(0);
