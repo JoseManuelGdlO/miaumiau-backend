@@ -953,19 +953,21 @@ async function ordenarUnaRuta(ruta, deps = {}) {
   const origen = bodega || paradas.find((parada) => Number.isFinite(parada.lat) && Number.isFinite(parada.lng));
   if (!origen) return;
   const modo = deps.prioridad === 'hora' ? 'hora' : deps.prioridad === 'circular' ? 'circular' : 'distancia';
+  const cierra = modo === 'circular' || Boolean(ruta.regresa_bodega);
   const sinManual = !paradas.some((parada) => parada.orden_manual);
   const { mapsApagada } = require('../maps/apagada');
+  const mapsOn = Boolean(apiKey) && !(await mapsApagada(deps));
   let chain = null;
   let tour = null;
-  if (modo === 'distancia' && sinManual && bodega && paradas.length <= 25
+  if ((modo === 'distancia' || modo === 'circular') && sinManual && bodega && paradas.length <= 25
       && paradas.every((parada) => Number.isFinite(parada.lat) && Number.isFinite(parada.lng))) {
     try {
-      if (apiKey && !(await mapsApagada(deps))) {
+      if (mapsOn) {
         const { tourPorTiempo } = require('../maps/google');
         tour = await tourPorTiempo({
           origen: bodega,
           paradas,
-          regresaBodega: Boolean(ruta.regresa_bodega),
+          regresaBodega: cierra,
         }, apiKey, deps.httpGet, deps);
         if (tour?.chain?.length === paradas.length) chain = tour.chain;
       }
@@ -976,7 +978,7 @@ async function ordenarUnaRuta(ruta, deps = {}) {
   if (!chain) {
     const stops = [origen, ...paradas.map((parada) => ({ lat: parada.lat, lng: parada.lng }))];
     let matrix = null;
-    if (apiKey && !(await mapsApagada(deps))) {
+    if (mapsOn) {
       try {
         matrix = await distanceMatrix(stops, apiKey, deps.distanceMatrixGet);
       } catch {
@@ -995,21 +997,31 @@ async function ordenarUnaRuta(ruta, deps = {}) {
     if (typeof row.update === 'function') await row.update(patch);
     else Object.assign(row, patch);
   }
-  if (tour?.encoded && bodega && typeof ruta.update === 'function') {
-    const { hashParadas } = require('../maps/google');
-    const byId = new Map(paradas.map((parada) => [parada.id, parada]));
-    const puntos = [{ orden: 0, lat: bodega.lat, lng: bodega.lng }];
-    chain.forEach((id, index) => {
-      const parada = byId.get(id);
-      if (parada) puntos.push({ orden: index + 1, lat: parada.lat, lng: parada.lng });
-    });
-    if (ruta.regresa_bodega) puntos.push({ orden: 999, lat: bodega.lat, lng: bodega.lng });
-    await ruta.update({
-      polyline_encoded: tour.encoded,
-      polyline_hash: hashParadas(puntos),
-      distancia_estimada: tour.km,
-      tiempo_estimado: tour.minutos,
-    });
+  if (bodega && typeof ruta.update === 'function' && mapsOn && modo !== 'hora') {
+    const { geometriaDeCadena, hashParadas } = require('../maps/google');
+    const misma = tour?.encoded && tour.chain && !tour.chain.some((id, index) => id !== chain[index]);
+    const geo = misma ? tour : await geometriaDeCadena({
+      origen: bodega,
+      paradas,
+      chain,
+      regresaBodega: cierra,
+    }, apiKey, deps.httpGet, deps);
+    if (geo?.encoded) {
+      const byId = new Map(paradas.map((parada) => [parada.id, parada]));
+      const puntos = [{ orden: 0, lat: bodega.lat, lng: bodega.lng }];
+      chain.forEach((id, index) => {
+        const parada = byId.get(id);
+        if (parada) puntos.push({ orden: index + 1, lat: parada.lat, lng: parada.lng });
+      });
+      if (cierra) puntos.push({ orden: 999, lat: bodega.lat, lng: bodega.lng });
+      await ruta.update({
+        polyline_encoded: geo.encoded,
+        polyline_hash: hashParadas(puntos),
+        distancia_estimada: geo.km,
+        tiempo_estimado: geo.minutos,
+        ...(cierra ? { regresa_bodega: true } : {}),
+      });
+    }
   }
 }
 
