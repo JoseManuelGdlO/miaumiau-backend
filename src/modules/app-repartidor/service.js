@@ -31,7 +31,7 @@ const { ensureDeliveryCode } = require('./assignCode');
 const { sendWhatsAppTemplate, WHATSAPP_TEMPLATE_LANGUAGE } = require('../../utils/whatsapp');
 const { formatPhoneForWhatsApp } = require('../../services/whatsappWindowService');
 const { reemplazarSaldo, descontarEntrega, anotarAjuste } = require('./inventario-vehiculo');
-const { distanceMatrix, matrizLinea, ordenRuta, orientarAlSur, asignacionesDeOrden, refinarTourGoogle } = require('./route-order');
+const { distanceMatrix, matrizLinea, ordenRuta, asignacionesDeOrden } = require('./route-order');
 const { ventanaDeHorario } = require('../pedidos/horario');
 const jornadaPaquetes = require('./jornada-paquetes');
 const { analizarFoto, decidirLectura, historialDesde, marcasDeTiempo, normalizarTipo, resumenEvidencias } = require('./evidencia');
@@ -956,24 +956,6 @@ async function ordenarUnaRuta(ruta, deps = {}) {
   const cierra = modo !== 'hora' || Boolean(ruta.regresa_bodega);
   const { mapsApagada } = require('../maps/apagada');
   const mapsOn = Boolean(apiKey) && !(await mapsApagada(deps));
-  const sinManual = !paradas.some((parada) => parada.orden_manual);
-  let chain = null;
-  if ((modo === 'distancia' || modo === 'circular') && sinManual && bodega
-      && paradas.length <= 25
-      && paradas.every((parada) => Number.isFinite(parada.lat) && Number.isFinite(parada.lng))
-      && mapsOn) {
-    try {
-      const { tourPorTiempo } = require('../maps/google');
-      const tour = await tourPorTiempo({
-        origen: bodega,
-        paradas,
-        regresaBodega: true,
-      }, apiKey, deps.httpGet, deps);
-      if (tour?.chain?.length === paradas.length) chain = tour.chain;
-    } catch {
-      chain = null;
-    }
-  }
   const stops = [origen, ...paradas.map((parada) => ({ lat: parada.lat, lng: parada.lng }))];
   let matrix = null;
   if (mapsOn && stops.length <= 25) {
@@ -984,12 +966,7 @@ async function ordenarUnaRuta(ruta, deps = {}) {
     }
   }
   if (!matrix) matrix = matrizLinea(stops);
-  if (chain) {
-    chain = refinarTourGoogle(chain, paradas, matrix, bodega);
-  } else {
-    chain = ordenRuta(paradas, matrix, modo, origen);
-    if (modo === 'distancia' || modo === 'circular') chain = orientarAlSur(chain, paradas);
-  }
+  const chain = ordenRuta(paradas, matrix, modo, origen);
   for (const item of asignacionesDeOrden(paradas, chain)) {
     const row = grupo.find((rp) => rp.id === item.id);
     if (!row) continue;

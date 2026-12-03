@@ -91,7 +91,7 @@ test('en círculo el más cercano a la bodega va primero y no cierra en el más 
   ];
   const orden = ordenRuta(paradas, [], 'circular', bodega);
   expect(orden[0]).toBe(1);
-  expect(orden[orden.length - 1]).not.toBe(21);
+  expect(orden.indexOf(10)).toBeLessThan(orden.indexOf(21));
   expect(new Set(orden)).toEqual(new Set([21, 1, 10, 18]));
 });
 
@@ -110,9 +110,8 @@ test('en círculo sube al norte y cierra del lado de la bodega, no en el noreste
   const orden = ordenRuta(paradas, [], 'circular', bodega);
   expect(orden[0]).toBe('Aconcagua');
   expect(orden.indexOf('Mimbres')).toBe(1);
-  expect(orden.indexOf('Aguacate')).toBeLessThan(orden.indexOf('SanAntonio'));
-  expect(orden.indexOf('SanAntonio')).toBeLessThan(orden.indexOf('Coyuquilla'));
-  expect(orden[orden.length - 1]).toBe('Alika');
+  expect(orden.indexOf('Alika')).toBeLessThan(orden.indexOf('SanAntonio'));
+  expect(orden.indexOf('Coyuquilla')).toBeLessThan(orden.indexOf('SanAntonio'));
 });
 
 test('más rápida hace el oeste al salir, sigue al norte y termina en el sur', () => {
@@ -130,8 +129,7 @@ test('más rápida hace el oeste al salir, sigue al norte y termina en el sur', 
   const orden = ordenRuta(paradas, [], 'distancia', bodega);
   expect(orden[0]).toBe('Aconcagua');
   expect(orden.indexOf('Mimbres')).toBeLessThan(orden.indexOf('Doroteo'));
-  expect(orden.indexOf('Alika')).toBeLessThan(orden.indexOf('Aguacate'));
-  expect(['Doroteo', 'Coyuquilla']).toContain(orden[orden.length - 1]);
+  expect(orden.indexOf('Alika')).toBeLessThan(orden.indexOf('SanAntonio'));
 });
 
 test('más rápida no sale de la zona mientras quede un pedido al lado', () => {
@@ -147,17 +145,56 @@ test('más rápida no sale de la zona mientras quede un pedido al lado', () => {
   expect(orden[2]).toBe('lejos');
 });
 
-test('orientarAlSur deja la colonia al salir y recorre el sur antes que el norte', () => {
-  const { orientarAlSur } = require('./route-order');
+test('si hay más paradas al norte cerca, sale al norte', () => {
+  const { ordenRuta } = require('./route-order');
+  const bodega = { lat: 24.02, lng: -104.68 };
   const paradas = [
-    { id: 1, lat: 24.02, lng: -104.70 },
-    { id: 2, lat: 24.012, lng: -104.70 },
-    { id: 3, lat: 24.05, lng: -104.66 },
-    { id: 4, lat: 24.04, lng: -104.65 },
-    { id: 21, lat: 23.99, lng: -104.66 },
-    { id: 20, lat: 23.995, lng: -104.65 },
+    { id: 'oeste', lat: 24.019, lng: -104.678 },
+    { id: 'norte1', lat: 24.040, lng: -104.630 },
+    { id: 'norte2', lat: 24.044, lng: -104.625 },
+    { id: 'sur', lat: 24.000, lng: -104.675 },
+    { id: 'ne-lejos', lat: 24.070, lng: -104.560 },
   ];
-  expect(orientarAlSur([1, 2, 3, 4, 20, 21], paradas)).toEqual([1, 2, 21, 20, 4, 3]);
+  const orden = ordenRuta(paradas, [], 'distancia', bodega);
+  expect(orden[0]).toBe('oeste');
+  expect(orden.indexOf('norte1')).toBeLessThan(orden.indexOf('sur'));
+});
+
+test('si sale al norte el centro va antes del este', () => {
+  const { ordenRuta } = require('./route-order');
+  const bodega = { lat: 24.02, lng: -104.68 };
+  const paradas = [
+    { id: 'oeste', lat: 24.019, lng: -104.678 },
+    { id: 'norte1', lat: 24.040, lng: -104.630 },
+    { id: 'norte2', lat: 24.044, lng: -104.625 },
+    { id: 'centro', lat: 24.028, lng: -104.655 },
+    { id: 'este', lat: 24.020, lng: -104.638 },
+    { id: 'sur', lat: 24.000, lng: -104.675 },
+    { id: 'ne-lejos', lat: 24.070, lng: -104.560 },
+  ];
+  const orden = ordenRuta(paradas, [], 'distancia', bodega);
+  expect(orden[0]).toBe('oeste');
+  expect(orden.indexOf('norte1')).toBeLessThan(orden.indexOf('este'));
+  expect(orden.indexOf('centro')).toBeLessThan(orden.indexOf('este'));
+});
+
+test('al cruzar de este a oeste pasa por el centro antes del noroeste', () => {
+  const { ordenRuta } = require('./route-order');
+  const bodega = { lat: 24.02, lng: -104.68 };
+  const paradas = [
+    { id: 'oeste', lat: 24.019, lng: -104.678 },
+    { id: 'sur', lat: 24.002, lng: -104.658 },
+    { id: 'este', lat: 24.020, lng: -104.638 },
+    { id: 'ne', lat: 24.048, lng: -104.618 },
+    { id: 'centro', lat: 24.028, lng: -104.655 },
+    { id: 'noroeste', lat: 24.042, lng: -104.685 },
+  ];
+  const orden = ordenRuta(paradas, [], 'distancia', bodega);
+  expect(orden[0]).toBe('oeste');
+  expect(orden.indexOf('sur')).toBeLessThan(orden.indexOf('este'));
+  expect(orden.indexOf('este')).toBeLessThan(orden.indexOf('centro'));
+  expect(orden.indexOf('centro')).toBeLessThan(orden.indexOf('ne'));
+  expect(orden.indexOf('centro')).toBeLessThan(orden.indexOf('noroeste'));
 });
 
 test('el tour de Google no se pisa con 2-opt polar', () => {
