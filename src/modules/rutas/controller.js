@@ -400,8 +400,10 @@ class RutaController {
                 { model: RutaPedido, as: 'pedidos' },
               ],
             });
-            await refrescarPolylineRuta(rutaConParadas);
-            rutaData.polyline_encoded = rutaConParadas?.polyline_encoded || rutaData.polyline_encoded;
+            const geo = await refrescarPolylineRuta(rutaConParadas);
+            rutaData.polyline_encoded = geo?.encoded ?? rutaConParadas?.polyline_encoded ?? rutaData.polyline_encoded;
+            rutaData.tiempo_estimado = geo?.minutos ?? rutaConParadas?.tiempo_estimado ?? rutaData.tiempo_estimado;
+            rutaData.distancia_estimada = geo?.km ?? rutaConParadas?.distancia_estimada ?? rutaData.distancia_estimada;
           } catch (polyError) {
             log.warn('[RUTAS] No se pudo guardar la polyline', { message: polyError.message });
           }

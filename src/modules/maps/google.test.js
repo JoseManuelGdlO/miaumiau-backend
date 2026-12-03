@@ -163,9 +163,11 @@ test('refrescarPolylineRuta traza sin repartidor', async () => {
     ],
     update: jest.fn(async (patch) => Object.assign(ruta, patch)),
   };
-  await refrescarPolylineRuta(ruta, { apiKey: 'k', httpGet });
+  const geo = await refrescarPolylineRuta(ruta, { apiKey: 'k', httpGet });
   expect(httpGet).toHaveBeenCalled();
   expect(ruta.polyline_encoded).toBe(GOOGLE_LINE);
+  expect(geo.minutos).toBe(3);
+  expect(geo.km).toBe(1.2);
 });
 
 test('con regresa_bodega el destino de Directions es la bodega', async () => {
