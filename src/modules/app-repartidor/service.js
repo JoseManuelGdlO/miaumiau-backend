@@ -989,10 +989,8 @@ async function ordenarUnaRuta(ruta, deps = {}) {
     chain = ordenRuta(paradas, matrix, modo, origen);
     tour = null;
   }
-  if ((modo === 'distancia' || modo === 'circular') && chain) {
-    const orientada = orientarAlSur(chain, paradas);
-    if (tour && orientada.some((id, index) => id !== chain[index])) tour = { ...tour, encoded: '' };
-    chain = orientada;
+  if ((modo === 'distancia' || modo === 'circular') && chain && !tour) {
+    chain = orientarAlSur(chain, paradas);
   }
   for (const item of asignacionesDeOrden(paradas, chain)) {
     const row = grupo.find((rp) => rp.id === item.id);

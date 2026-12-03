@@ -122,7 +122,26 @@ test('OVER_QUERY_LIMIT borra la polyline para trazar los pines en el orden actua
     { mapsApagada: false },
   );
   expect(geo.encoded).toBe('');
-  expect(update).toHaveBeenCalledWith({ polyline_encoded: '', polyline_hash: expect.any(String) });
+  expect(update).toHaveBeenCalledWith({ polyline_encoded: '' });
+});
+
+test('hash con polyline vacía vuelve a pedir Directions', async () => {
+  const httpGet = jest.fn(async () => ({
+    data: {
+      status: 'OK',
+      routes: [{ overview_polyline: { points: GOOGLE_LINE }, legs: [{ distance: { value: 1200 }, duration: { value: 180 } }] }],
+    },
+  }));
+  const paradas = [{ orden: 1, lat: 24.02, lng: -104.66 }, { orden: 2, lat: 24.03, lng: -104.67 }];
+  const ruta = {
+    polyline_hash: hashParadas(paradas),
+    polyline_encoded: '',
+    update: jest.fn(async (patch) => Object.assign(ruta, patch)),
+  };
+  const geo = await asegurarPolyline(ruta, paradas, 'k', httpGet, { mapsApagada: false });
+  expect(httpGet).toHaveBeenCalled();
+  expect(geo.encoded).toBe(GOOGLE_LINE);
+  expect(geo.minutos).toBe(3);
 });
 
 test('geocodePedido no persiste un pin aproximado', async () => {
