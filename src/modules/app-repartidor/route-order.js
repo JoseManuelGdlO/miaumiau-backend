@@ -58,7 +58,7 @@ function ordenCircular(paradas, bodega) {
   return ordenPorZonas(paradas, bodega, true);
 }
 
-const CERCA_M = 500;
+const CERCA_M = 1800;
 const SUR_M = 1800;
 
 function ordenSinPisarManual(rows, orderedIds) {
@@ -194,29 +194,6 @@ function largoAbierto(chain, matrix, indexOf, byId, origen) {
   return total;
 }
 
-function twoOpt(chain, matrix, indexOf, byId, origen) {
-  let best = chain.slice();
-  let bestLen = largoAbierto(best, matrix, indexOf, byId, origen);
-  let round = 0;
-  let improved = true;
-  while (improved && round < 40) {
-    improved = false;
-    round += 1;
-    for (let i = 1; i < best.length - 1; i += 1) {
-      for (let k = i + 1; k < best.length; k += 1) {
-        const next = best.slice(0, i).concat(best.slice(i, k + 1).reverse(), best.slice(k + 1));
-        const len = largoAbierto(next, matrix, indexOf, byId, origen);
-        if (len + 0.5 < bestLen) {
-          best = next;
-          bestLen = len;
-          improved = true;
-        }
-      }
-    }
-  }
-  return best;
-}
-
 const DESVIO_M = 400;
 
 function pasarPorElCamino(chain, matrix, indexOf, byId, origen) {
@@ -252,7 +229,7 @@ function pasarPorElCamino(chain, matrix, indexOf, byId, origen) {
   return tour;
 }
 
-function mejorarTour(chain, paradas, matrix, bodega, opt = true) {
+function refinarTourGoogle(chain, paradas, matrix, bodega) {
   if (!Array.isArray(chain) || chain.length < 3) return chain || [];
   const ids = (paradas || []).map((parada) => parada.id);
   const indexOf = indexOfIds(ids);
@@ -261,8 +238,10 @@ function mejorarTour(chain, paradas, matrix, bodega, opt = true) {
     ? bodega
     : byId.get(chain[0]);
   if (!origen) return chain;
-  const best = opt ? twoOpt(chain, matrix, indexOf, byId, origen) : chain.slice();
-  return pasarPorElCamino(best, matrix, indexOf, byId, origen);
+  const proposed = pasarPorElCamino(chain, matrix, indexOf, byId, origen);
+  const antes = largoAbierto(chain, matrix, indexOf, byId, origen);
+  const despues = largoAbierto(proposed, matrix, indexOf, byId, origen);
+  return despues + 0.5 < antes ? proposed : chain;
 }
 
 function matrizLinea(stops) {
@@ -374,12 +353,12 @@ function ordenRuta(paradas, matrix, modo, bodega) {
 
   if (modo === 'circular') {
     const zonal = ordenPorZonas(paradas, bodega, true);
-    if (zonal) return mejorarTour(zonal, paradas, matrix, bodega, false);
+    if (zonal) return zonal;
   }
   if (modo !== 'hora') {
     const zonal = ordenPorZonas(paradas, bodega, false);
-    if (zonal) return mejorarTour(zonal, paradas, matrix, bodega, true);
-    return mejorarTour(ordenDesdeBodega(ids, matrix), paradas, matrix, bodega, true);
+    if (zonal) return zonal;
+    return ordenDesdeBodega(ids, matrix);
   }
 
   const manana = paradas.filter((parada) => franjaDeHorario(parada.horario) === 'manana').map((parada) => parada.id);
@@ -423,7 +402,7 @@ module.exports = {
   matrizLinea,
   ordenRuta,
   orientarAlSur,
-  mejorarTour,
+  refinarTourGoogle,
   asignacionesDeOrden,
   BODEGA_ID,
 };

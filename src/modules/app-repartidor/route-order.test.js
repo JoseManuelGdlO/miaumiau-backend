@@ -109,11 +109,10 @@ test('en círculo sube al norte y cierra del lado de la bodega, no en el noreste
   ];
   const orden = ordenRuta(paradas, [], 'circular', bodega);
   expect(orden[0]).toBe('Aconcagua');
-  const mim = orden.indexOf('Mimbres');
-  expect(mim < 3 || mim === orden.length - 1).toBe(true);
+  expect(orden.indexOf('Mimbres')).toBe(1);
   expect(orden.indexOf('Aguacate')).toBeLessThan(orden.indexOf('SanAntonio'));
   expect(orden.indexOf('SanAntonio')).toBeLessThan(orden.indexOf('Coyuquilla'));
-  expect(orden[orden.length - 1]).not.toBe('SanAntonio');
+  expect(orden[orden.length - 1]).toBe('Alika');
 });
 
 test('más rápida hace el oeste al salir, sigue al norte y termina en el sur', () => {
@@ -130,9 +129,9 @@ test('más rápida hace el oeste al salir, sigue al norte y termina en el sur', 
   ];
   const orden = ordenRuta(paradas, [], 'distancia', bodega);
   expect(orden[0]).toBe('Aconcagua');
-  expect(orden.indexOf('Mimbres')).toBeLessThan(orden.indexOf('SanAntonio'));
-  expect(orden.indexOf('Alika')).toBeLessThan(orden.indexOf('SanAntonio'));
-  expect(orden.indexOf('Aguacate')).toBeLessThan(orden.indexOf('Coyuquilla'));
+  expect(orden.indexOf('Mimbres')).toBeLessThan(orden.indexOf('Doroteo'));
+  expect(orden.indexOf('Alika')).toBeLessThan(orden.indexOf('Aguacate'));
+  expect(['Doroteo', 'Coyuquilla']).toContain(orden[orden.length - 1]);
 });
 
 test('más rápida no sale de la zona mientras quede un pedido al lado', () => {
@@ -161,8 +160,8 @@ test('orientarAlSur deja la colonia al salir y recorre el sur antes que el norte
   expect(orientarAlSur([1, 2, 3, 4, 20, 21], paradas)).toEqual([1, 2, 21, 20, 4, 3]);
 });
 
-test('Durango este: entra al racimo por el 9, el centro va antes que el noroeste', () => {
-  const { ordenRuta } = require('./route-order');
+test('el tour de Google no se pisa con 2-opt polar', () => {
+  const { refinarTourGoogle, matrizLinea } = require('./route-order');
   const bodega = { lat: 24.020, lng: -104.680 };
   const paradas = [
     { id: 1, lat: 24.019, lng: -104.677 },
@@ -179,32 +178,26 @@ test('Durango este: entra al racimo por el 9, el centro va antes que el noroeste
     { id: 12, lat: 24.024, lng: -104.665 },
     { id: 13, lat: 24.028, lng: -104.655 },
   ];
-  const orden = ordenRuta(paradas, [], 'distancia', bodega);
-  expect(orden.indexOf(6)).toBeLessThan(orden.indexOf(9));
-  expect(orden.indexOf(9)).toBeLessThan(orden.indexOf(7));
-  expect(orden.indexOf(7)).toBeLessThan(orden.indexOf(8));
-  expect(orden.indexOf(13)).toBeLessThan(orden.indexOf(10));
-  expect(orden.indexOf(12)).toBeLessThan(orden.indexOf(10));
-  expect([10, 11]).toContain(orden[orden.length - 1]);
-  expect(orden[orden.length - 1]).not.toBe(8);
+  const google = [1, 2, 3, 4, 5, 6, 7, 8, 9, 13, 12, 10, 11];
+  const matrix = matrizLinea([bodega, ...paradas]);
+  const orden = refinarTourGoogle(google, paradas, matrix, bodega);
+  expect(orden[0]).toBe(1);
+  expect(orden[orden.length - 1]).toBe(11);
+  expect(orden.indexOf(6)).toBeLessThan(orden.indexOf(8));
+  expect(new Set(orden)).toEqual(new Set(google));
 });
 
-test('Durango racimo: no pasa de largo un pin de la misma zona', () => {
-  const { ordenRuta } = require('./route-order');
-  const bodega = { lat: 24.02, lng: -104.68 };
+test('de paso solo entra si acorta el tour de Google', () => {
+  const { refinarTourGoogle, matrizLinea } = require('./route-order');
+  const bodega = { lat: 24, lng: -104 };
   const paradas = [
-    { id: 1, lat: 24.021, lng: -104.678 },
-    { id: 9, lat: 24.030, lng: -104.650 },
-    { id: 10, lat: 24.032, lng: -104.646 },
-    { id: 12, lat: 24.055, lng: -104.600 },
-    { id: 14, lat: 24.058, lng: -104.596 },
-    { id: 15, lat: 24.061, lng: -104.592 },
-    { id: 16, lat: 24.064, lng: -104.588 },
+    { id: 'A', lat: 24.00, lng: -103.990 },
+    { id: 'B', lat: 24.00, lng: -103.980 },
+    { id: 'C', lat: 24.00, lng: -103.970 },
   ];
-  const orden = ordenRuta(paradas, [], 'distancia', bodega);
-  expect(orden.indexOf(9)).toBeLessThan(orden.indexOf(10));
-  const racimo = [12, 14, 15, 16].map((id) => orden.indexOf(id));
-  expect(Math.max(...racimo) - Math.min(...racimo)).toBe(3);
+  const matrix = matrizLinea([bodega, ...paradas]);
+  expect(refinarTourGoogle(['A', 'C', 'B'], paradas, matrix, bodega)).toEqual(['A', 'B', 'C']);
+  expect(refinarTourGoogle(['A', 'B', 'C'], paradas, matrix, bodega)).toEqual(['A', 'B', 'C']);
 });
 
 test('sin modo o con distancia ignora el corte de las 12:00', () => {
