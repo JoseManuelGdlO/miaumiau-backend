@@ -31,7 +31,7 @@ const { ensureDeliveryCode } = require('./assignCode');
 const { sendWhatsAppTemplate, WHATSAPP_TEMPLATE_LANGUAGE } = require('../../utils/whatsapp');
 const { formatPhoneForWhatsApp } = require('../../services/whatsappWindowService');
 const { reemplazarSaldo, descontarEntrega, anotarAjuste } = require('./inventario-vehiculo');
-const { distanceMatrix, matrizLinea, ordenRuta, orientarAlSur, asignacionesDeOrden } = require('./route-order');
+const { distanceMatrix, matrizLinea, ordenRuta, asignacionesDeOrden } = require('./route-order');
 const { ventanaDeHorario } = require('../pedidos/horario');
 const jornadaPaquetes = require('./jornada-paquetes');
 const { analizarFoto, decidirLectura, historialDesde, marcasDeTiempo, normalizarTipo, resumenEvidencias } = require('./evidencia');
@@ -953,45 +953,20 @@ async function ordenarUnaRuta(ruta, deps = {}) {
   const origen = bodega || paradas.find((parada) => Number.isFinite(parada.lat) && Number.isFinite(parada.lng));
   if (!origen) return;
   const modo = deps.prioridad === 'hora' ? 'hora' : deps.prioridad === 'circular' ? 'circular' : 'distancia';
-  const cierra = modo === 'circular' || Boolean(ruta.regresa_bodega);
-  const sinManual = !paradas.some((parada) => parada.orden_manual);
+  const cierra = modo !== 'hora' || Boolean(ruta.regresa_bodega);
   const { mapsApagada } = require('../maps/apagada');
   const mapsOn = Boolean(apiKey) && !(await mapsApagada(deps));
-  let chain = null;
-  let tour = null;
-  if ((modo === 'distancia' || modo === 'circular') && sinManual && bodega && paradas.length <= 25
-      && paradas.every((parada) => Number.isFinite(parada.lat) && Number.isFinite(parada.lng))) {
+  const stops = [origen, ...paradas.map((parada) => ({ lat: parada.lat, lng: parada.lng }))];
+  let matrix = null;
+  if (mapsOn && stops.length <= 25) {
     try {
-      if (mapsOn) {
-        const { tourPorTiempo } = require('../maps/google');
-        tour = await tourPorTiempo({
-          origen: bodega,
-          paradas,
-          regresaBodega: cierra,
-        }, apiKey, deps.httpGet, deps);
-        if (tour?.chain?.length === paradas.length) chain = tour.chain;
-      }
+      matrix = await distanceMatrix(stops, apiKey, deps.distanceMatrixGet);
     } catch {
-      tour = null;
+      matrix = null;
     }
   }
-  if (!chain) {
-    const stops = [origen, ...paradas.map((parada) => ({ lat: parada.lat, lng: parada.lng }))];
-    let matrix = null;
-    if (mapsOn) {
-      try {
-        matrix = await distanceMatrix(stops, apiKey, deps.distanceMatrixGet);
-      } catch {
-        matrix = null;
-      }
-    }
-    if (!matrix) matrix = matrizLinea(stops);
-    chain = ordenRuta(paradas, matrix, modo, origen);
-    tour = null;
-  }
-  if ((modo === 'distancia' || modo === 'circular') && chain && !tour) {
-    chain = orientarAlSur(chain, paradas);
-  }
+  if (!matrix) matrix = matrizLinea(stops);
+  const chain = ordenRuta(paradas, matrix, modo, origen);
   for (const item of asignacionesDeOrden(paradas, chain)) {
     const row = grupo.find((rp) => rp.id === item.id);
     if (!row) continue;
@@ -1002,8 +977,7 @@ async function ordenarUnaRuta(ruta, deps = {}) {
   }
   if (bodega && typeof ruta.update === 'function' && mapsOn && modo !== 'hora') {
     const { geometriaDeCadena, hashParadas } = require('../maps/google');
-    const misma = tour?.encoded && tour.chain && !tour.chain.some((id, index) => id !== chain[index]);
-    const geo = misma ? tour : await geometriaDeCadena({
+    const geo = await geometriaDeCadena({
       origen: bodega,
       paradas,
       chain,

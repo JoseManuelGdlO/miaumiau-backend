@@ -405,12 +405,10 @@ class RutaController {
               ],
             });
             const sinManual = !(rutaConParadas?.pedidos || []).some((parada) => parada.orden_manual);
-            const sinTrazo = !rutaData.polyline_encoded || !Number(rutaData.tiempo_estimado);
-            if (sinManual && sinTrazo) {
-              const prioridad = ruta.ciudad?.prioridad_ruta === 'hora' ? 'hora'
-                : ruta.ciudad?.prioridad_ruta === 'circular' ? 'circular'
-                : 'distancia';
-              await ordenarUnaRuta(rutaConParadas, { prioridad });
+            if (sinManual && rutaConParadas) {
+              if (typeof rutaConParadas.update === 'function') await rutaConParadas.update({ regresa_bodega: true });
+              else rutaConParadas.regresa_bodega = true;
+              await ordenarUnaRuta(rutaConParadas, { prioridad: 'distancia' });
               const ordenPorId = new Map((rutaConParadas.pedidos || []).map((parada) => [parada.id, parada.orden_entrega]));
               for (const parada of rutaData.pedidos) {
                 if (ordenPorId.has(parada.id)) parada.orden_entrega = ordenPorId.get(parada.id);
