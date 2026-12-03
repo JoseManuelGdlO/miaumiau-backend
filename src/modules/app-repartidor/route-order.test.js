@@ -178,13 +178,14 @@ test('si sale al norte el centro va antes del este', () => {
   expect(orden.indexOf('centro')).toBeLessThan(orden.indexOf('este'));
 });
 
-test('al cruzar de este a oeste pasa por el centro antes del noroeste', () => {
+test('al volver del este el centro va después del NE y antes del noroeste', () => {
   const { ordenRuta } = require('./route-order');
   const bodega = { lat: 24.02, lng: -104.68 };
   const paradas = [
     { id: 'oeste', lat: 24.019, lng: -104.678 },
     { id: 'sur', lat: 24.002, lng: -104.658 },
     { id: 'este', lat: 24.020, lng: -104.638 },
+    { id: 'inward', lat: 24.033, lng: -104.645 },
     { id: 'ne', lat: 24.048, lng: -104.618 },
     { id: 'centro', lat: 24.028, lng: -104.655 },
     { id: 'noroeste', lat: 24.042, lng: -104.685 },
@@ -192,8 +193,10 @@ test('al cruzar de este a oeste pasa por el centro antes del noroeste', () => {
   const orden = ordenRuta(paradas, [], 'distancia', bodega);
   expect(orden[0]).toBe('oeste');
   expect(orden.indexOf('sur')).toBeLessThan(orden.indexOf('este'));
-  expect(orden.indexOf('este')).toBeLessThan(orden.indexOf('centro'));
-  expect(orden.indexOf('centro')).toBeLessThan(orden.indexOf('ne'));
+  expect(orden.indexOf('este')).toBeLessThan(orden.indexOf('ne'));
+  expect(orden.indexOf('ne')).toBeLessThan(orden.indexOf('inward'));
+  expect(orden.indexOf('ne')).toBeLessThan(orden.indexOf('centro'));
+  expect(orden.indexOf('inward')).toBeLessThan(orden.indexOf('noroeste'));
   expect(orden.indexOf('centro')).toBeLessThan(orden.indexOf('noroeste'));
 });
 
