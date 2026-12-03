@@ -58,7 +58,8 @@ function ordenCircular(paradas, bodega) {
   return ordenPorZonas(paradas, bodega, true);
 }
 
-const CERCA_M = 1800; // shortcut: la colonia pegada a la primera parada se hace al salir; subir si un vecino queda al final
+const CERCA_M = 500;
+const SUR_M = 1800;
 
 function ordenSinPisarManual(rows, orderedIds) {
   const manual = (rows || []).filter((row) => row.orden_manual);
@@ -93,7 +94,7 @@ function orientarAlSur(ids, paradas) {
   if (chain.length < 3) return chain;
   const primero = byId.get(chain[0]);
   let corte = 1;
-  while (corte < chain.length && metrosLinea(primero, byId.get(chain[corte])) <= CERCA_M) corte += 1;
+  while (corte < chain.length && metrosLinea(primero, byId.get(chain[corte])) <= SUR_M) corte += 1;
   if (corte >= chain.length - 1) return chain;
   const resto = chain.slice(corte);
   const a = byId.get(resto[0]);
@@ -172,6 +173,96 @@ function ordenPorZonas(paradas, bodega, circular) {
   const salida = coloniaAlSalir(norte);
   const elegido = circular ? salida : cortarRegreso(salida, centro, origen);
   return [...elegido.map((punto) => punto.id), ...sinPunto.map((parada) => parada.id)];
+}
+
+function costoArco(fromId, toId, matrix, indexOf, byId, origen) {
+  const fi = fromId == null ? 0 : indexOf.get(fromId);
+  const ti = toId == null ? 0 : indexOf.get(toId);
+  const metros = costo(matrix, fi, ti);
+  if (Number.isFinite(metros) && metros !== Infinity) return metros;
+  const from = fromId == null ? origen : byId.get(fromId);
+  const to = toId == null ? origen : byId.get(toId);
+  return metrosLinea(from, to);
+}
+
+function largoAbierto(chain, matrix, indexOf, byId, origen) {
+  if (!chain.length) return 0;
+  let total = costoArco(null, chain[0], matrix, indexOf, byId, origen);
+  for (let i = 0; i < chain.length - 1; i += 1) {
+    total += costoArco(chain[i], chain[i + 1], matrix, indexOf, byId, origen);
+  }
+  return total;
+}
+
+function twoOpt(chain, matrix, indexOf, byId, origen) {
+  let best = chain.slice();
+  let bestLen = largoAbierto(best, matrix, indexOf, byId, origen);
+  let round = 0;
+  let improved = true;
+  while (improved && round < 40) {
+    improved = false;
+    round += 1;
+    for (let i = 1; i < best.length - 1; i += 1) {
+      for (let k = i + 1; k < best.length; k += 1) {
+        const next = best.slice(0, i).concat(best.slice(i, k + 1).reverse(), best.slice(k + 1));
+        const len = largoAbierto(next, matrix, indexOf, byId, origen);
+        if (len + 0.5 < bestLen) {
+          best = next;
+          bestLen = len;
+          improved = true;
+        }
+      }
+    }
+  }
+  return best;
+}
+
+const DESVIO_M = 400;
+
+function pasarPorElCamino(chain, matrix, indexOf, byId, origen) {
+  let tour = chain.slice();
+  let moved = true;
+  let guard = 0;
+  while (moved && guard < 40) {
+    moved = false;
+    guard += 1;
+    const nodes = [...tour];
+    outer: for (let i = 0; i < nodes.length - 1; i += 1) {
+      const a = nodes[i];
+      const c = nodes[i + 1];
+      for (const b of tour) {
+        if (b === a || b === c || b === tour[0]) continue;
+        const extra = costoArco(a, b, matrix, indexOf, byId, origen)
+          + costoArco(b, c, matrix, indexOf, byId, origen)
+          - costoArco(a, c, matrix, indexOf, byId, origen);
+        if (extra > DESVIO_M) continue;
+        const dA = metrosLinea(origen, byId.get(a));
+        const dB = metrosLinea(origen, byId.get(b));
+        const dC = c == null ? 0 : metrosLinea(origen, byId.get(c));
+        if (dC + 30 < dA) continue;
+        if (dB < dA - 30 || dB > dC + 30) continue;
+        const without = tour.filter((id) => id !== b);
+        const insertAt = without.indexOf(a) + 1;
+        tour = without.slice(0, insertAt).concat(b, without.slice(insertAt));
+        moved = true;
+        break outer;
+      }
+    }
+  }
+  return tour;
+}
+
+function mejorarTour(chain, paradas, matrix, bodega, opt = true) {
+  if (!Array.isArray(chain) || chain.length < 3) return chain || [];
+  const ids = (paradas || []).map((parada) => parada.id);
+  const indexOf = indexOfIds(ids);
+  const byId = new Map((paradas || []).map((parada) => [parada.id, parada]));
+  const origen = Number.isFinite(Number(bodega?.lat)) && Number.isFinite(Number(bodega?.lng))
+    ? bodega
+    : byId.get(chain[0]);
+  if (!origen) return chain;
+  const best = opt ? twoOpt(chain, matrix, indexOf, byId, origen) : chain.slice();
+  return pasarPorElCamino(best, matrix, indexOf, byId, origen);
 }
 
 function matrizLinea(stops) {
@@ -283,12 +374,12 @@ function ordenRuta(paradas, matrix, modo, bodega) {
 
   if (modo === 'circular') {
     const zonal = ordenPorZonas(paradas, bodega, true);
-    if (zonal) return zonal;
+    if (zonal) return mejorarTour(zonal, paradas, matrix, bodega, false);
   }
   if (modo !== 'hora') {
     const zonal = ordenPorZonas(paradas, bodega, false);
-    if (zonal) return zonal;
-    return ordenDesdeBodega(ids, matrix);
+    if (zonal) return mejorarTour(zonal, paradas, matrix, bodega, true);
+    return mejorarTour(ordenDesdeBodega(ids, matrix), paradas, matrix, bodega, true);
   }
 
   const manana = paradas.filter((parada) => franjaDeHorario(parada.horario) === 'manana').map((parada) => parada.id);
@@ -332,6 +423,7 @@ module.exports = {
   matrizLinea,
   ordenRuta,
   orientarAlSur,
+  mejorarTour,
   asignacionesDeOrden,
   BODEGA_ID,
 };

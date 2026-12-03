@@ -396,10 +396,25 @@ class RutaController {
           try {
             const rutaConParadas = await Ruta.findByPk(ruta.id, {
               include: [
-                { model: City, as: 'ciudad', attributes: ['id', 'nombre', 'departamento', 'direccion_operaciones'], required: false },
-                { model: RutaPedido, as: 'pedidos' },
+                { model: City, as: 'ciudad', attributes: ['id', 'nombre', 'departamento', 'direccion_operaciones', 'prioridad_ruta'], required: false },
+                {
+                  model: RutaPedido,
+                  as: 'pedidos',
+                  include: [{ model: Pedido, as: 'pedido', attributes: ['id', 'horario_preferente'], required: false }],
+                },
               ],
             });
+            const sinManual = !(rutaConParadas?.pedidos || []).some((parada) => parada.orden_manual);
+            if (sinManual && rutaConParadas) {
+              if (typeof rutaConParadas.update === 'function') await rutaConParadas.update({ regresa_bodega: true });
+              else rutaConParadas.regresa_bodega = true;
+              await ordenarUnaRuta(rutaConParadas, { prioridad: 'distancia' });
+              const ordenPorId = new Map((rutaConParadas.pedidos || []).map((parada) => [parada.id, parada.orden_entrega]));
+              for (const parada of rutaData.pedidos) {
+                if (ordenPorId.has(parada.id)) parada.orden_entrega = ordenPorId.get(parada.id);
+              }
+              rutaData.pedidos.sort((a, b) => (Number(a.orden_entrega) || 0) - (Number(b.orden_entrega) || 0));
+            }
             const geo = await refrescarPolylineRuta(rutaConParadas);
             rutaData.polyline_encoded = geo?.encoded ?? rutaConParadas?.polyline_encoded ?? rutaData.polyline_encoded;
             rutaData.tiempo_estimado = geo?.minutos ?? rutaConParadas?.tiempo_estimado ?? rutaData.tiempo_estimado;

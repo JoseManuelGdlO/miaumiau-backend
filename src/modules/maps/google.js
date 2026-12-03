@@ -202,12 +202,10 @@ async function geometriaCached(origen, destino, apiKey, httpGet, now = Date.now(
 
 async function asegurarPolyline(ruta, paradas, apiKey, httpGet, deps = {}) {
   const hash = hashParadas(paradas);
-  if (ruta.polyline_hash === hash) {
-    const puntos = ruta.polyline_encoded
-      ? decodePolyline(ruta.polyline_encoded)
-      : paradas.map((parada) => ({ lat: Number(parada.lat), lng: Number(parada.lng) }));
+  if (ruta.polyline_hash === hash && ruta.polyline_encoded) {
+    const puntos = decodePolyline(ruta.polyline_encoded);
     return {
-      encoded: ruta.polyline_encoded || '',
+      encoded: ruta.polyline_encoded,
       puntos,
       km: Number(ruta.distancia_estimada) || 0,
       minutos: Number(ruta.tiempo_estimado) || 0,
@@ -228,7 +226,7 @@ async function asegurarPolyline(ruta, paradas, apiKey, httpGet, deps = {}) {
   }, apiKey, httpGet, deps);
   if (!geo) {
     if (typeof ruta.update === 'function') {
-      await ruta.update({ polyline_encoded: '', polyline_hash: hash });
+      await ruta.update({ polyline_encoded: '' });
     }
     return {
       encoded: '',
