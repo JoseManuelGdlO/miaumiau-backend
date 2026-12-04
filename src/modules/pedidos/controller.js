@@ -15,6 +15,30 @@ const { Logger } = require('../../utils/logger');
 
 const stockDb = { Inventario, Paquete, ProductoPaquete };
 const log = new Logger('Pedidos');
+const PRECISO_GEO = new Set(['ROOFTOP', 'RANGE_INTERPOLATED', 'GEOMETRIC_CENTER', 'APPROXIMATE']);
+
+function pinDeBody(body = {}) {
+  if (body.lat === undefined && body.lng === undefined) return {};
+  if (body.lat == null || body.lng == null) {
+    return {
+      lat: null,
+      lng: null,
+      place_id: null,
+      geocode_precision: null,
+      coordenadas_verificadas: false,
+    };
+  }
+  const lat = Number(body.lat);
+  const lng = Number(body.lng);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return {};
+  return {
+    lat,
+    lng,
+    place_id: body.place_id ? String(body.place_id).slice(0, 255) : null,
+    geocode_precision: PRECISO_GEO.has(body.geocode_precision) ? body.geocode_precision : null,
+    coordenadas_verificadas: Boolean(body.coordenadas_verificadas),
+  };
+}
 
 async function aplicarPromoGuardada(pedido, lineas, subtotal) {
   try {
@@ -696,6 +720,7 @@ class PedidoController {
         }
       }
 
+      const pinPedido = pinDeBody(req.body);
       const pedido = await Pedido.create({
         fkid_cliente: clienteId,
         telefono_referencia: telefono_referencia || null,
@@ -710,7 +735,8 @@ class PedidoController {
         notas: notas || null,
         codigo_promocion: codigoPromocionNormalizado,
         descuento_promocion: 0, // Los descuentos se aplican antes de crear el pedido
-        stripe_link_id: stripe_link_id || null
+        stripe_link_id: stripe_link_id || null,
+        ...pinPedido,
       });
       await ensureDeliveryCode(pedido);
 
@@ -1123,6 +1149,7 @@ class PedidoController {
       if (rest.fecha_entrega_estimada !== undefined) {
         rest.fecha_entrega_estimada = parseFechaEntregaEstimada(rest.fecha_entrega_estimada);
       }
+      Object.assign(rest, pinDeBody(updateData));
 
       await pedido.update(rest);
 
