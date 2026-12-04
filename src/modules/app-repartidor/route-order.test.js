@@ -80,6 +80,29 @@ test('prioridad hora mete el pedido sin hora en el hueco corto', () => {
   expect(ordenRuta(paradas, matrix, 'hora')).toEqual(['A', 'B', 'C']);
 });
 
+test('por horario barre cada franja como en círculo y la mañana va primero', () => {
+  const { ordenRuta, matrizLinea } = require('./route-order');
+  const bodega = { lat: 24.02, lng: -104.68 };
+  const manana = [
+    { id: 'oeste', lat: 24.019, lng: -104.678, horario: '10:00' },
+    { id: 'sur', lat: 24.002, lng: -104.658, horario: '10:00' },
+    { id: 'centro', lat: 24.028, lng: -104.655, horario: '10:00' },
+  ];
+  const tarde = [
+    { id: 'este', lat: 24.020, lng: -104.638, horario: '13:00' },
+    { id: 'ne', lat: 24.048, lng: -104.618, horario: '13:00' },
+    { id: 'noroeste', lat: 24.042, lng: -104.685, horario: '13:00' },
+  ];
+  const paradas = [...manana, ...tarde];
+  const matrix = matrizLinea([bodega, ...paradas]);
+  const orden = ordenRuta(paradas, matrix, 'hora', bodega);
+  const spokeManana = ordenRuta(manana, matrizLinea([bodega, ...manana]), 'circular', bodega);
+  const spokeTarde = ordenRuta(tarde, matrizLinea([bodega, ...tarde]), 'circular', bodega);
+  expect(orden).toEqual([...spokeManana, ...spokeTarde]);
+  expect(orden.indexOf('oeste')).toBeLessThan(orden.indexOf('este'));
+  expect(orden.indexOf('sur')).toBeLessThan(orden.indexOf('ne'));
+});
+
 test('en círculo el más cercano a la bodega va primero y no cierra en el más lejano', () => {
   const { ordenRuta } = require('./route-order');
   const bodega = { lat: 24, lng: -104 };
@@ -178,6 +201,46 @@ test('si sale al norte el centro va antes del este', () => {
   expect(orden.indexOf('centro')).toBeLessThan(orden.indexOf('este'));
 });
 
+test('el rincón sureste va primero y su satélite se queda en la ida', () => {
+  const { ordenRuta, matrizLinea } = require('./route-order');
+  const bodega = { lat: 24.018, lng: -104.696 };
+  const paradas = [
+    { id: 'Alamos', lat: 24.0023849, lng: -104.7042016 },
+    { id: 'Hacienda', lat: 23.992695, lng: -104.6965543 },
+    { id: 'Volga', lat: 23.9958562, lng: -104.652093 },
+    { id: 'Tucan', lat: 23.9956147, lng: -104.6487793 },
+    { id: 'Bosques', lat: 23.9935705, lng: -104.6480914 },
+    { id: 'Jazmin', lat: 24.0071431, lng: -104.6728586 },
+    { id: 'Bahia', lat: 24.0032629, lng: -104.6578098 },
+    { id: 'Gonzalez', lat: 24.0090251, lng: -104.6667883 },
+    { id: 'Villas', lat: 24.004154, lng: -104.6089764 },
+    { id: 'Isabel', lat: 24.010414, lng: -104.6250836 },
+    { id: 'Madero', lat: 24.0249416, lng: -104.6325066 },
+    { id: 'Venus', lat: 24.037862, lng: -104.601684 },
+    { id: 'Apalaches', lat: 24.0386204, lng: -104.6127703 },
+    { id: 'Lago', lat: 24.0301741, lng: -104.6508803 },
+    { id: 'Pino', lat: 24.0216232, lng: -104.6722188 },
+    { id: 'Dolores', lat: 24.0242612, lng: -104.673474 },
+    { id: 'VillaBlvd', lat: 24.0437547, lng: -104.6269253 },
+    { id: 'Olmo', lat: 24.0525489, lng: -104.605281 },
+    { id: 'Palmas', lat: 24.060531, lng: -104.5888373 },
+    { id: 'Ninos', lat: 24.0492255, lng: -104.6479502 },
+    { id: 'Colosio', lat: 24.0421389, lng: -104.6577727 },
+  ];
+  const matrix = matrizLinea([bodega, ...paradas]);
+  const porCirculo = ordenRuta(paradas, matrix, 'circular', bodega);
+  const porDistancia = ordenRuta(paradas, matrix, 'distancia', bodega);
+  expect(porCirculo).toEqual(porDistancia);
+  for (const orden of [porCirculo, porDistancia]) {
+    expect(orden[0]).toBe('Alamos');
+    expect(orden.indexOf('Hacienda')).toBeLessThan(orden.indexOf('Villas'));
+    expect(orden.indexOf('Villas')).toBeLessThan(orden.indexOf('Isabel'));
+    expect(orden.indexOf('Isabel')).toBeLessThan(orden.indexOf('Madero'));
+    expect(orden.indexOf('Madero')).toBeLessThan(orden.indexOf('Palmas'));
+    expect(orden.indexOf('Palmas')).toBeLessThan(orden.indexOf('Pino'));
+  }
+});
+
 test('al volver del este el centro va después del NE y antes del noroeste', () => {
   const { ordenRuta } = require('./route-order');
   const bodega = { lat: 24.02, lng: -104.68 };
@@ -253,5 +316,6 @@ test('sin modo o con distancia ignora el corte de las 12:00', () => {
   ];
   expect(ordenRuta(paradas, matrix)).toEqual([22, 11]);
   expect(ordenRuta(paradas, matrix, 'distancia')).toEqual([22, 11]);
+  expect(ordenRuta(paradas, matrix, 'circular')).toEqual([22, 11]);
   expect(ordenRuta(paradas, matrix, 'hora')).toEqual([11, 22]);
 });
