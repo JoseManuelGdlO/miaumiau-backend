@@ -358,6 +358,8 @@ async function cargarCliente(pedido, deps = {}) {
   return Cliente.findByPk(id);
 }
 
+const PRECISO_PEDIDO = new Set(['ROOFTOP', 'RANGE_INTERPOLATED']);
+
 async function persistirCliente(cliente, punto, geo) {
   if (!cliente || typeof cliente.update !== 'function' || !punto) return;
   await cliente.update({ lat: punto.lat, lng: punto.lng, direccion_geo: geo });
@@ -366,15 +368,74 @@ async function persistirCliente(cliente, punto, geo) {
   cliente.direccion_geo = geo;
 }
 
+async function persistirPedido(pedido, punto) {
+  if (!pedido || typeof pedido.update !== 'function' || !punto) return;
+  const patch = { lat: punto.lat, lng: punto.lng };
+  if (punto.place_id) patch.place_id = punto.place_id;
+  if (punto.geocode_precision) patch.geocode_precision = punto.geocode_precision;
+  await pedido.update(patch);
+  pedido.lat = punto.lat;
+  pedido.lng = punto.lng;
+  if (punto.place_id) pedido.place_id = punto.place_id;
+  if (punto.geocode_precision) pedido.geocode_precision = punto.geocode_precision;
+}
+
+function pinPedidoFino(pedido) {
+  const punto = puntoDe(pedido);
+  if (!punto) return null;
+  if (pedido.coordenadas_verificadas) return { ...punto, place_id: pedido.place_id || null, geocode_precision: pedido.geocode_precision || 'ROOFTOP' };
+  if (PRECISO_PEDIDO.has(pedido.geocode_precision)) return { ...punto, place_id: pedido.place_id || null, geocode_precision: pedido.geocode_precision };
+  return null;
+}
+
+async function pinVerificadoMismaDir(pedido, deps = {}) {
+  const dir = String(pedido?.direccion_entrega || '').trim();
+  if (!dir) return null;
+  try {
+    const Pedido = deps.Pedido || require('../../models').Pedido;
+    const { Op } = require('sequelize');
+    const where = {
+      direccion_entrega: dir,
+      coordenadas_verificadas: true,
+      baja_logica: false,
+      lat: { [Op.ne]: null },
+      lng: { [Op.ne]: null },
+    };
+    if (pedido.id) where.id = { [Op.ne]: pedido.id };
+    const row = await Pedido.findOne({ where, order: [['updated_at', 'DESC']] });
+    const punto = puntoDe(row);
+    if (!punto) return null;
+    return {
+      ...punto,
+      place_id: row.place_id || null,
+      geocode_precision: row.geocode_precision || 'ROOFTOP',
+    };
+  } catch {
+    return null;
+  }
+}
+
 async function geocodePedido(pedido, deps = {}) {
   if (!pedido?.direccion_entrega) return null;
   const geo = normalizarDir(pedido.direccion_entrega);
   const cliente = await cargarCliente(pedido, deps);
+  const fino = pinPedidoFino(pedido);
+  if (fino) {
+    await persistirCliente(cliente, fino, geo);
+    return { lat: fino.lat, lng: fino.lng };
+  }
   if (!deps.skipCache) {
+    const cacheVerificado = await pinVerificadoMismaDir(pedido, deps);
+    if (cacheVerificado) {
+      await persistirPedido(pedido, cacheVerificado);
+      await persistirCliente(cliente, cacheVerificado, geo);
+      return { lat: cacheVerificado.lat, lng: cacheVerificado.lng };
+    }
     const cachedCliente = cacheClienteVale(cliente, geo);
-    if (cachedCliente) return cachedCliente;
+    const precisionChueca = pedido.geocode_precision === 'APPROXIMATE' || pedido.geocode_precision === 'GEOMETRIC_CENTER';
+    if (cachedCliente && !precisionChueca) return cachedCliente;
     const cachedPedido = puntoDe(pedido);
-    if (cachedPedido) {
+    if (cachedPedido && !pedido.geocode_precision) {
       await persistirCliente(cliente, cachedPedido, geo);
       return cachedPedido;
     }
@@ -395,12 +456,13 @@ async function geocodePedido(pedido, deps = {}) {
     ciudad: ciudad?.nombre,
     codigo_postal,
     estado,
-  }, apiKey);
+  }, apiKey, deps.httpGet);
   if (!punto || punto.aproximado) return null;
   if (maps.esDomicilio && !maps.esDomicilio(punto, estado, ciudad?.nombre)) return null;
-  const coords = { lat: punto.lat, lng: punto.lng };
+  const coords = { lat: punto.lat, lng: punto.lng, place_id: punto.place_id, geocode_precision: punto.geocode_precision };
+  await persistirPedido(pedido, coords);
   await persistirCliente(cliente, coords, geo);
-  return coords;
+  return { lat: coords.lat, lng: coords.lng };
 }
 
 async function construirTrazado(ruta, deps = {}) {

@@ -94,8 +94,30 @@ test('geocodePedido no pega API si el cliente ya tiene coords', async () => {
   const punto = await geocodePedido({
     direccion_entrega: 'Calle 1',
     cliente: { lat: 24.02, lng: -104.66, direccion_geo: 'calle 1', direccion_entrega: 'Calle 1' },
-  }, { mapsApagada: false, resolver: { resolverDireccion } });
+  }, { mapsApagada: false, resolver: { resolverDireccion }, Pedido: { findOne: async () => null } });
   expect(punto).toEqual({ lat: 24.02, lng: -104.66 });
+  expect(resolverDireccion).not.toHaveBeenCalled();
+});
+
+test('geocodePedido usa ROOFTOP del pedido y no llama API', async () => {
+  const resolverDireccion = jest.fn();
+  const punto = await geocodePedido({
+    direccion_entrega: 'Calle 1',
+    lat: 24.011,
+    lng: -104.651,
+    geocode_precision: 'ROOFTOP',
+    coordenadas_verificadas: true,
+  }, { mapsApagada: false, resolver: { resolverDireccion }, Pedido: { findOne: jest.fn() } });
+  expect(punto).toEqual({ lat: 24.011, lng: -104.651 });
+  expect(resolverDireccion).not.toHaveBeenCalled();
+});
+
+test('geocodePedido reusa pedido verificado de la misma dirección', async () => {
+  const resolverDireccion = jest.fn();
+  const Pedido = { findOne: jest.fn(async () => ({ lat: 24.01, lng: -104.65, place_id: 'x', geocode_precision: 'ROOFTOP' })) };
+  const pedido = { id: 9, direccion_entrega: 'Calle 1', update: jest.fn() };
+  const punto = await geocodePedido(pedido, { mapsApagada: false, resolver: { resolverDireccion }, Pedido });
+  expect(punto).toEqual({ lat: 24.01, lng: -104.65 });
   expect(resolverDireccion).not.toHaveBeenCalled();
 });
 

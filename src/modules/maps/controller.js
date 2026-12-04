@@ -7,22 +7,29 @@ const log = new Logger('Maps');
 const BLOQUEADOS = new Set(['OVER_QUERY_LIMIT', 'REQUEST_DENIED']);
 const AVISO_SIN_UBICAR = 'Esa dirección no se encontró en el mapa de esa ciudad. Comunícate a soporte para confirmarla.';
 
-async function callGeocodeApi(address, apiKey) {
-  if (await mapsApagada()) return { status: 'REQUEST_DENIED', results: [] };
+const RADIO_KM = 25;
+const PRECISO = new Set(['ROOFTOP', 'RANGE_INTERPOLATED']);
+const RANK_TIPO = {
+  street_address: 0,
+  premise: 1,
+  subpremise: 2,
+  intersection: 3,
+  establishment: 4,
+  point_of_interest: 5,
+  route: 8,
+  neighborhood: 9,
+  sublocality: 10,
+  postal_code: 11,
+};
+
+async function callGoogle(url, params, httpGet) {
+  if (!httpGet && await mapsApagada()) return { status: 'REQUEST_DENIED', results: [] };
+  const get = httpGet || axios.get;
   let response;
   try {
-    response = await axios.get(
-      `https://maps.googleapis.com/maps/api/geocode/json`,
-      {
-        params: {
-          address,
-          key: apiKey,
-          region: 'mx'
-        }
-      }
-    );
+    response = await get(url, { params });
   } catch (error) {
-    log.warn('Google Maps HTTP falló', { message: error.message });
+    log.warn('Google Maps HTTP falló', { message: error.message, url });
     return { status: 'ERROR', results: [] };
   }
   const status = response.data?.status;
@@ -30,7 +37,52 @@ async function callGeocodeApi(address, apiKey) {
     log.warn('Google Maps bloqueado', { status });
     return { status, results: [] };
   }
-  return response.data;
+  return response.data || { status: 'ERROR', results: [] };
+}
+
+function paramsGeocode(address, apiKey, extra = {}) {
+  const params = {
+    address,
+    key: apiKey,
+    region: 'mx',
+    language: 'es',
+    components: extra.codigo_postal
+      ? `country:MX|postal_code:${extra.codigo_postal}`
+      : 'country:MX',
+  };
+  if (extra.bounds) params.bounds = extra.bounds;
+  return params;
+}
+
+async function callGeocodeApi(address, apiKey, extra = {}, httpGet) {
+  const withCp = await callGoogle(
+    'https://maps.googleapis.com/maps/api/geocode/json',
+    paramsGeocode(address, apiKey, extra),
+    httpGet,
+  );
+  if (withCp?.status === 'OK' && Array.isArray(withCp.results) && withCp.results.length) return withCp;
+  if (extra.codigo_postal) {
+    return callGoogle(
+      'https://maps.googleapis.com/maps/api/geocode/json',
+      paramsGeocode(address, apiKey, { ...extra, codigo_postal: undefined }),
+      httpGet,
+    );
+  }
+  return withCp;
+}
+
+async function callPlacesTextSearch(query, apiKey, bodega, httpGet) {
+  const params = {
+    query,
+    key: apiKey,
+    region: 'mx',
+    language: 'es',
+  };
+  if (bodega) {
+    params.location = `${bodega.lat},${bodega.lng}`;
+    params.radius = RADIO_KM * 1000;
+  }
+  return callGoogle('https://maps.googleapis.com/maps/api/place/textsearch/json', params, httpGet);
 }
 
 // Helper: detectar si la API encontró la calle (vs dirección genérica tipo "Ciudad, Mexico")
@@ -110,31 +162,118 @@ function esPinUtil(punto) {
   return !esSoloCiudad(punto.formatted_address);
 }
 
-function coordsDe(data) {
-  if (data?.status !== 'OK' || !Array.isArray(data.results) || data.results.length === 0) return null;
-  const result = data.results[0];
+function kmHaversine(a, b) {
+  if (!a || !b) return Infinity;
+  const R = 6371;
+  const dLat = (Number(b.lat) - Number(a.lat)) * Math.PI / 180;
+  const dLng = (Number(b.lng) - Number(a.lng)) * Math.PI / 180;
+  const s = Math.sin(dLat / 2) ** 2
+    + Math.cos(Number(a.lat) * Math.PI / 180) * Math.cos(Number(b.lat) * Math.PI / 180) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.asin(Math.min(1, Math.sqrt(s)));
+}
+
+function bodegaDe({ ciudad, estado, bodega } = {}) {
+  if (bodega && Number.isFinite(Number(bodega.lat)) && Number.isFinite(Number(bodega.lng))) {
+    return { lat: Number(bodega.lat), lng: Number(bodega.lng) };
+  }
+  return centroDeCiudad(ciudad, estado);
+}
+
+function boundsDe(bodega) {
+  if (!bodega) return undefined;
+  const d = 0.25;
+  return `${bodega.lat - d},${bodega.lng - d}|${bodega.lat + d},${bodega.lng + d}`;
+}
+
+function normalizarDireccionMx(address) {
+  return String(address || '')
+    .replace(/\b(esquina|esq\.?)\b/gi, ' ')
+    .replace(/\bs\/n\b/gi, ' ')
+    .replace(/\bentre\b[\s\S]{0,80}?\by\b[\s\S]{0,40}?(?=,|$)/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .replace(/\s+,/g, ',')
+    .trim();
+}
+
+function consultasDeDireccion(address, { colonia, ciudad, estado, codigo_postal } = {}) {
+  const limpio = normalizarDireccionMx(address);
+  const parts = limpio.split(',').map((s) => s.trim()).filter(Boolean);
+  const conNumero = parts.filter((p) => /\d/.test(p) && !/^\d{5}\b/.test(p));
+  const cola = [colonia, codigo_postal, ciudad, estado, 'México'].filter((v) => v && !yaTrae(limpio, v));
+  const queries = [];
+  for (const calle of conNumero) queries.push([calle, ...cola].join(', '));
+  queries.push(limpio);
+  const original = String(address || '').trim();
+  if (original && original !== limpio) queries.push(original);
+  return [...new Set(queries.filter(Boolean))];
+}
+
+function pinDeResultado(result) {
   const lat = Number(result?.geometry?.location?.lat);
   const lng = Number(result?.geometry?.location?.lng);
   if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
-  return { lat, lng, formatted_address: result.formatted_address, types: result.types || [] };
+  const geocode_precision = result.geometry?.location_type || null;
+  return {
+    lat,
+    lng,
+    formatted_address: result.formatted_address,
+    types: result.types || [],
+    place_id: result.place_id || null,
+    geocode_precision,
+    aproximado: !PRECISO.has(geocode_precision),
+  };
 }
 
-async function resolverDireccion({ address, ciudad, colonia, codigo_postal, estado }, apiKey) {
-  let padded = String(address || '');
-  if (colonia && !yaTrae(padded, colonia)) padded += `, ${colonia}`;
-  if (ciudad && !yaTrae(padded, ciudad)) padded += `, ${ciudad}`;
-  if (estado && !yaTrae(padded, estado)) padded += `, ${estado}`;
-  if (codigo_postal && !yaTrae(padded, codigo_postal)) padded += `, ${codigo_postal}`;
+function rankPin(punto) {
+  const types = punto.types || [];
+  let tipo = 20;
+  for (const t of types) {
+    if (RANK_TIPO[t] != null) tipo = Math.min(tipo, RANK_TIPO[t]);
+  }
+  const prec = { ROOFTOP: 0, RANGE_INTERPOLATED: 1, GEOMETRIC_CENTER: 2, APPROXIMATE: 3 }[punto.geocode_precision] ?? 4;
+  return tipo * 10 + prec;
+}
 
-  const vistas = new Set();
-  for (const raw of [padded, address]) {
-    const query = String(raw || '').trim();
-    if (!query || vistas.has(query)) continue;
-    vistas.add(query);
-    const primero = coordsDe(await callGeocodeApi(query, apiKey));
-    if (!primero || !esPinUtil(primero)) continue;
-    if (!cabeEnCiudad(primero.formatted_address, ciudad, estado)) continue;
-    return { ...primero, aproximado: false };
+function elegirMejor(results) {
+  const pins = (results || []).map(pinDeResultado).filter(Boolean);
+  pins.sort((a, b) => rankPin(a) - rankPin(b));
+  return pins[0] || null;
+}
+
+function pinAceptable(punto, bodega) {
+  if (!punto || !esPinUtil({ ...punto, aproximado: false })) return false;
+  if (!PRECISO.has(punto.geocode_precision)) return false;
+  if (bodega && kmHaversine(punto, bodega) > RADIO_KM) return false;
+  return true;
+}
+
+function coordsDe(data) {
+  return elegirMejor(data?.status === 'OK' ? data.results : []);
+}
+
+async function resolverDireccion({ address, ciudad, colonia, codigo_postal, estado, bodega } = {}, apiKey, httpGet) {
+  const ancla = bodegaDe({ ciudad, estado, bodega });
+  const bounds = boundsDe(ancla);
+  const extra = { codigo_postal, bounds };
+  for (const query of consultasDeDireccion(address, { colonia, ciudad, estado, codigo_postal })) {
+    const best = elegirMejor((await callGeocodeApi(query, apiKey, extra, httpGet)).results);
+    if (best && cabeEnCiudad(best.formatted_address, ciudad, estado) && pinAceptable(best, ancla)) {
+      return { ...best, aproximado: false };
+    }
+  }
+  const places = await callPlacesTextSearch(String(address || '').trim(), apiKey, ancla, httpGet);
+  const placePin = elegirMejor(places?.results);
+  if (
+    placePin
+    && cabeEnCiudad(placePin.formatted_address, ciudad, estado)
+    && esPinUtil({ ...placePin, aproximado: false })
+    && (!ancla || kmHaversine(placePin, ancla) <= RADIO_KM)
+  ) {
+    return {
+      ...placePin,
+      geocode_precision: PRECISO.has(placePin.geocode_precision) ? placePin.geocode_precision : 'RANGE_INTERPOLATED',
+      aproximado: false,
+    };
   }
   return null;
 }
@@ -405,5 +544,10 @@ module.exports.centroDeCiudad = centroDeCiudad;
 module.exports.isStreetFound = isStreetFound;
 module.exports.esDomicilio = esDomicilio;
 module.exports.esPinUtil = esPinUtil;
+module.exports.normalizarDireccionMx = normalizarDireccionMx;
+module.exports.consultasDeDireccion = consultasDeDireccion;
+module.exports.elegirMejor = elegirMejor;
+module.exports.pinAceptable = pinAceptable;
+module.exports.kmHaversine = kmHaversine;
 module.exports.AVISO_SIN_UBICAR = AVISO_SIN_UBICAR;
 

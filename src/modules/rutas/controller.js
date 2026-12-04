@@ -27,7 +27,7 @@ async function rellenarCoordsParada(rutaPedido, data) {
     data.lng = actual.lng;
     return false;
   }
-  const coords = puntoDe(data.pedido?.cliente) || await coordsDePedido(rutaPedido.pedido);
+  const coords = puntoDe(data.pedido) || puntoDe(data.pedido?.cliente) || await coordsDePedido(rutaPedido.pedido);
   if (!coords) {
     data.lat = null;
     data.lng = null;

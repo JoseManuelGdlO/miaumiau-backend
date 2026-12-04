@@ -170,6 +170,27 @@ module.exports = (sequelize, DataTypes) => {
         len: [0, 2048]
       }
     },
+    lat: {
+      type: DataTypes.DECIMAL(10, 8),
+      allowNull: true,
+    },
+    lng: {
+      type: DataTypes.DECIMAL(11, 8),
+      allowNull: true,
+    },
+    place_id: {
+      type: DataTypes.STRING(255),
+      allowNull: true,
+    },
+    geocode_precision: {
+      type: DataTypes.ENUM('ROOFTOP', 'RANGE_INTERPOLATED', 'GEOMETRIC_CENTER', 'APPROXIMATE'),
+      allowNull: true,
+    },
+    coordenadas_verificadas: {
+      type: DataTypes.BOOLEAN,
+      allowNull: false,
+      defaultValue: false,
+    },
     baja_logica: {
       type: DataTypes.BOOLEAN,
       defaultValue: false,
