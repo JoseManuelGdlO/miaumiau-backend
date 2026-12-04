@@ -1,0 +1,23 @@
+---
+description: Ruteo autónomo tipo Spoke; casos reales calibran el orden, no el reorden manual
+globs: src/modules/app-repartidor/route-order.js,src/modules/app-repartidor/route-order.test.js,src/modules/app-repartidor/service.js,src/modules/rutas/controller.js
+alwaysApply: false
+---
+
+# Ruteo tipo Spoke
+
+El orden autónomo tiene que igualar lo que haría Spoke. La persona no reordena a mano.
+
+## Circular, más rápida y por horario
+
+`circular` y `distancia` usan `ordenPorZonas` y **no leen horario**. `hora` usa el mismo barrido Spoke **por franja**: mañana completa, luego tarde; los sin hora van al hueco legal más corto. En creación, el default es círculo y cierra en bodega.
+
+Barrido: colonia de la bodega → sur o norte según cantidad cercana → rincón periférico (no el pin interior del mismo rayo) → racimo lejano por calle → pines hacia el centro en el **regreso** → bodega.
+
+No uses OR-Tools, VROOM ni optimize:true de Directions como secuenciador. La Distance Matrix sí, en metros, para NN de bloques.
+
+## Cada caso nuevo es un test
+
+Si Spoke o un humano corrige un mapa (Durango 21 TEST, Feria antes que Isabel, Madero en la ida, centro al final), **añade o ajusta un test en `route-order.test.js`** con esas coords. No hardcodees swaps 7/9. El fixture de Durango 21 ya está: círculo y distancia deben dar el mismo orden.
+
+Si el cambio rompe un fixture viejo, el heurístico está mal: no borres el caso para que pase.
