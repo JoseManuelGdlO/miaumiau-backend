@@ -12,12 +12,12 @@ El orden autónomo tiene que igualar lo que haría Spoke. La persona no reordena
 
 `circular` y `distancia` usan `ordenPorZonas` y **no leen horario**. `hora` usa el mismo barrido Spoke **por franja**: mañana completa, luego tarde; los sin hora van al hueco legal más corto. En creación, el default es círculo y cierra en bodega.
 
-Barrido: colonia de la bodega → sur o norte según cantidad cercana → rincón periférico (no el pin interior del mismo rayo) → racimo lejano por calle → pines hacia el centro en el **regreso** → bodega.
+Barrido: colonia anclada al salir → **cono deslizante ±45°** hacia el racimo lejano (peso `1 + dist(B)/maxDist`, no octantes fijos) → **óvalo (u, v)** sobre Bodega→centroide: carril de ida al `max u`, vuelta por el lado opuesto → pulido Or-opt (1–2 pines) + 2-opt asimétrico → **torneo de 4** (horario, antihorario, segundo racimo, variante libre). Gana el menor `CostoTotal + 1.5 * Costo(ultimo→B)`. El último pin queda cerca de B, no el más lejano.
 
-No uses OR-Tools, VROOM ni optimize:true de Directions como secuenciador. La Distance Matrix sí, en metros, para NN de bloques.
+Costo de arco: Distance Matrix **metros y segundos**, `0.75*m + 0.25*s*8.33`. Si Maps falla o hay más de 25 stops, haversine (solo metros). No uses OR-Tools, VROOM ni `optimize:true` de Directions como secuenciador.
 
 ## Cada caso nuevo es un test
 
-Si Spoke o un humano corrige un mapa (Durango 21 TEST, Feria antes que Isabel, Madero en la ida, centro al final), **añade o ajusta un test en `route-order.test.js`** con esas coords. No hardcodees swaps 7/9. El fixture de Durango 21 ya está: círculo y distancia deben dar el mismo orden.
+Si Spoke o un humano corrige un mapa (Durango 21 TEST / Feria: Villas antes que Isabel, Madero en la ida, Pino al final; hoy 25: NE ~24.06,-104.58 antes que el sur ~23.98,-104.66), **añade o ajusta un test en `route-order.test.js`** con esas coords. No hardcodees swaps. Círculo y distancia deben dar el mismo orden.
 
-Si el cambio rompe un fixture viejo, el heurístico está mal: no borres el caso para que pase.
+Si el cambio rompe un fixture viejo, el heurístico está mal: no borres el caso para que pase. Ajústalo al Spoke solo si el assert viejo contradice colonia → racimo lejano → cierre cerca de B.

@@ -25,6 +25,16 @@ function nearestNeighbor(ids, matrix) {
   return order.map((index) => ids[index]);
 }
 
+const MS_A_METROS = 8.33;
+
+function costoHibrido(metros, segundos) {
+  const m = Number(metros);
+  if (!Number.isFinite(m)) return Infinity;
+  const s = Number(segundos);
+  if (!Number.isFinite(s)) return m;
+  return 0.75 * m + 0.25 * s * MS_A_METROS;
+}
+
 async function distanceMatrix(stops, apiKey, httpGet) {
   const get = httpGet || require('axios').get;
   const points = stops.map((stop) => `${stop.lat},${stop.lng}`).join('|');
@@ -39,7 +49,9 @@ async function distanceMatrix(stops, apiKey, httpGet) {
   if (response.data?.status !== 'OK') return null;
   return (response.data.rows || []).map((row) => (
     (row.elements || []).map((element) => (
-      element.status === 'OK' ? Number(element.distance?.value) : Infinity
+      element.status === 'OK'
+        ? costoHibrido(element.distance?.value, element.duration?.value)
+        : Infinity
     ))
   ));
 }
@@ -118,31 +130,6 @@ function orientarAlSur(ids, paradas) {
   return chain;
 }
 
-function sentidoNorte(lista) {
-  const salida = lista.find((punto) => metrosLinea(lista[0], punto) > CERCA_M);
-  return Number(salida ? salida.lat : lista[Math.min(1, lista.length - 1)].lat);
-}
-
-function quiereSur(lista, origen, centro) {
-  const primero = lista[0];
-  let max = 0;
-  for (const punto of lista) {
-    const metros = metrosLinea(origen, punto);
-    if (metros > max) max = metros;
-  }
-  const lejos = max * 0.55;
-  let sur = 0;
-  let norte = 0;
-  for (const punto of lista) {
-    if (punto === primero || metrosLinea(primero, punto) <= CERCA_M) continue;
-    if (metrosLinea(origen, punto) > lejos) continue;
-    if (Number(punto.lng) < Number(centro.lng) && Number(punto.lat) >= Number(origen.lat)) continue;
-    if (Number(punto.lat) < Number(origen.lat)) sur += 1;
-    else norte += 1;
-  }
-  return sur >= norte;
-}
-
 function coloniaAlSalir(lista) {
   const primero = lista[0];
   const colonia = lista.filter((punto) => punto !== primero && metrosLinea(primero, punto) <= CERCA_M)
@@ -178,46 +165,6 @@ function encadenarCerca(lista) {
   return out;
 }
 
-const RAYO_SUR = 12 * Math.PI / 180;
-
-function cascoAlSur(lista, centro) {
-  if (!lista || lista.length < 3) return lista;
-  const primero = lista[0];
-  const out = lista.slice();
-  let moved = true;
-  while (moved) {
-    moved = false;
-    for (let i = 1; i < out.length - 1; i += 1) {
-      const a = out[i];
-      const b = out[i + 1];
-      if (metrosLinea(primero, a) <= CERCA_M || metrosLinea(primero, b) <= CERCA_M) continue;
-      if (Number(a.lat) > Number(centro.lat) || Number(b.lat) > Number(centro.lat)) continue;
-      const dAng = Math.abs(angulo(centro, a) - angulo(centro, b));
-      const delta = Math.min(dAng, Math.PI * 2 - dAng);
-      if (delta > RAYO_SUR) continue;
-      if (metrosLinea(centro, b) <= metrosLinea(centro, a) + 50) continue;
-      out[i] = b;
-      out[i + 1] = a;
-      moved = true;
-    }
-  }
-  return out;
-}
-
-function sateliteDeLejos(punto, lista, isFar) {
-  let best = null;
-  let bestD = Infinity;
-  for (const other of lista || []) {
-    if (other === punto) continue;
-    const d = metrosLinea(punto, other);
-    if (d < bestD) {
-      bestD = d;
-      best = other;
-    }
-  }
-  return Boolean(best && isFar(best));
-}
-
 function maxMetros(puntos, ref) {
   let max = 0;
   for (const punto of puntos || []) {
@@ -227,59 +174,182 @@ function maxMetros(puntos, ref) {
   return max;
 }
 
-function partirRegreso(lista, origen, centro, matrix, indexOf) {
-  if (!lista || lista.length < 4) return lista;
+function wrapDelta(a, b) {
+  let d = a - b;
+  while (d > Math.PI) d -= Math.PI * 2;
+  while (d < -Math.PI) d += Math.PI * 2;
+  return d;
+}
+
+const CONO_RAD = Math.PI / 4;
+
+function xyDesde(origen, punto) {
+  const lat = ((Number(punto.lat) + Number(origen.lat)) / 2) * Math.PI / 180;
+  return {
+    x: (Number(punto.lng) - Number(origen.lng)) * 111000 * Math.cos(lat),
+    y: (Number(punto.lat) - Number(origen.lat)) * 111000,
+  };
+}
+
+function pinesLejanos(puntos, origen) {
+  const max = maxMetros(puntos, origen) || 1;
+  const far = puntos.filter((punto) => metrosLinea(origen, punto) >= max * 0.55);
+  return { max, far: far.length ? far : puntos.slice() };
+}
+
+function ventanasLejanas(puntos, origen) {
+  const { max, far } = pinesLejanos(puntos, origen);
+  const scored = far.map((pin) => {
+    const az = angulo(origen, pin);
+    let suma = 0;
+    const miembros = [];
+    for (const other of far) {
+      if (Math.abs(wrapDelta(angulo(origen, other), az)) > CONO_RAD + 1e-6) continue;
+      suma += 1 + metrosLinea(origen, other) / max;
+      miembros.push(other);
+    }
+    return { pin, az, suma, miembros };
+  });
+  scored.sort((a, b) => b.suma - a.suma);
+  const best = scored[0];
+  const second = scored.find((row) => Math.abs(wrapDelta(row.az, best.az)) > CONO_RAD);
+  return { best, second };
+}
+
+function ejeDe(origen, cluster) {
+  const c = centroDe(cluster.length ? cluster : [origen]);
+  const p = xyDesde(origen, c);
+  const n = Math.hypot(p.x, p.y) || 1;
+  return { x: p.x / n, y: p.y / n };
+}
+
+function uvDe(origen, eje, punto) {
+  const p = xyDesde(origen, punto);
+  return { u: p.x * eje.x + p.y * eje.y, v: p.x * -eje.y + p.y * eje.x };
+}
+
+function prefijoColonia(lista) {
+  if (!lista.length) return { prefix: [], rest: [] };
   const primero = lista[0];
-  const umbral = maxMetros(lista, origen) * 0.55;
-  const radio = maxMetros(lista, centro) * 0.5; // shortcut: inward vs racimo, OR-Tools si un pin se cuela
-  const isFar = (punto) => metrosLinea(origen, punto) >= umbral;
-  let firstFar = -1;
-  let lastFar = -1;
-  lista.forEach((punto, index) => {
-    if (!isFar(punto)) return;
-    if (firstFar < 0) firstFar = index;
-    lastFar = index;
-  });
-  if (firstFar < 0) return lista;
-  const inward = [];
-  const keep = [];
-  lista.forEach((punto, index) => {
-    const fueraColonia = index > 0 && metrosLinea(primero, punto) > CERCA_M;
-    if (fueraColonia && index >= firstFar && index <= lastFar && !isFar(punto) && !sateliteDeLejos(punto, lista, isFar)) {
-      inward.push(punto);
-      return;
+  let k = 1;
+  while (k < lista.length && metrosLinea(primero, lista[k]) <= CERCA_M) k += 1;
+  return { prefix: lista.slice(0, k), rest: lista.slice(k) };
+}
+
+function idsDe(puntos) {
+  return (puntos || []).map((punto) => punto.id);
+}
+
+function tourOval(puntos, origen, cluster, exteriorSign, matrix, indexOf, byId) {
+  const salida = coloniaAlSalir(rotarAlCercano(puntos.slice(), origen));
+  const { prefix, rest } = prefijoColonia(salida);
+  if (!rest.length) return idsDe(prefix);
+  const eje = ejeDe(origen, cluster.length ? cluster : rest);
+  const ext = exteriorSign != null
+    ? exteriorSign
+    : (uvDe(origen, eje, centroDe(puntos)).v >= 0 ? -1 : 1);
+  let vertex = rest[0];
+  let maxU = uvDe(origen, eje, vertex).u;
+  for (const punto of rest) {
+    const u = uvDe(origen, eje, punto).u;
+    if (u > maxU) {
+      maxU = u;
+      vertex = punto;
     }
-    if (fueraColonia && index > lastFar && metrosLinea(punto, centro) <= radio) {
-      inward.push(punto);
-      return;
-    }
-    keep.push(punto);
-  });
-  let lastFarKeep = -1;
-  keep.forEach((punto, index) => {
-    if (isFar(punto)) lastFarKeep = index;
-  });
-  if (lastFarKeep < 0) lastFarKeep = keep.length - 1;
-  const ida = keep.slice(0, lastFarKeep + 1);
-  const leftover = keep.slice(lastFarKeep + 1);
-  let firstFarKeep = 0;
-  while (firstFarKeep < ida.length && !isFar(ida[firstFarKeep])) firstFarKeep += 1;
-  const prefix = ida.slice(0, firstFarKeep);
-  const far = ida.slice(firstFarKeep);
-  const byId = new Map(lista.map((punto) => [punto.id, punto]));
-  const farIds = far.length <= 1
-    ? far.map((punto) => punto.id)
-    : [far[0].id, ...nearestFrom(far.slice(1).map((punto) => punto.id), matrix, indexOf, indexOf.get(far[0].id))];
-  const lastIda = farIds[farIds.length - 1] ?? prefix[prefix.length - 1]?.id;
+  }
+  const idaPts = [];
+  const vueltaPts = [];
+  for (const punto of rest) {
+    if (punto === vertex || uvDe(origen, eje, punto).v * ext >= 0) idaPts.push(punto);
+    else vueltaPts.push(punto);
+  }
+  idaPts.sort((a, b) => uvDe(origen, eje, a).u - uvDe(origen, eje, b).u);
+  const startIda = prefix.length ? (indexOf.get(prefix[prefix.length - 1].id) ?? 0) : 0;
+  const idaIds = nearestFrom(idsDe(encadenarCerca(idaPts)), matrix, indexOf, startIda);
+  const lastIda = idaIds[idaIds.length - 1] ?? prefix[prefix.length - 1]?.id;
   const startVuelta = lastIda != null ? (indexOf.get(lastIda) ?? 0) : 0;
-  const vuelta = inward.concat(leftover);
-  const vueltaIds = vuelta.length <= 1
-    ? vuelta.map((punto) => punto.id)
-    : nearestFrom(vuelta.map((punto) => punto.id), matrix, indexOf, startVuelta);
-  return prefix.concat(
-    farIds.map((id) => byId.get(id)).filter(Boolean),
-    vueltaIds.map((id) => byId.get(id)).filter(Boolean),
+  const vueltaIds = nearestFrom(idsDe(vueltaPts), matrix, indexOf, startVuelta);
+  const chain = idsDe(prefix).concat(idaIds, vueltaIds);
+  return pulirTour(chain, matrix, indexOf, byId, origen, prefix.length);
+}
+
+function tourLibre(puntos, origen, matrix, indexOf, byId, cw) {
+  const centro = centroDe(puntos);
+  const polar = rotarAlCercano(
+    puntos.slice().sort((a, b) => (cw ? angulo(centro, a) - angulo(centro, b) : angulo(centro, b) - angulo(centro, a))),
+    origen,
   );
+  const salida = encadenarCerca(coloniaAlSalir(polar));
+  const { prefix } = prefijoColonia(salida);
+  return pulirTour(idsDe(salida), matrix, indexOf, byId, origen, prefix.length);
+}
+
+function scoreTour(chain, matrix, indexOf, byId, origen) {
+  if (!chain.length) return Infinity;
+  const total = largoAbierto(chain, matrix, indexOf, byId, origen);
+  const cierre = costoArco(chain[chain.length - 1], null, matrix, indexOf, byId, origen);
+  return total + 1.5 * cierre;
+}
+
+function pulirTour(ids, matrix, indexOf, byId, origen, nAncla) {
+  if (!ids || ids.length < 4) return ids || [];
+  let tour = ids.slice();
+  const ancla = Math.max(0, nAncla || 0);
+  let moved = true;
+  let guard = 0;
+  while (moved && guard < 40) {
+    moved = false;
+    guard += 1;
+    const base = scoreTour(tour, matrix, indexOf, byId, origen);
+    for (const len of [1, 2]) {
+      for (let i = ancla; i + len <= tour.length; i += 1) {
+        const chunk = tour.slice(i, i + len);
+        const without = tour.slice(0, i).concat(tour.slice(i + len));
+        for (let pos = ancla; pos <= without.length; pos += 1) {
+          if (pos === i) continue;
+          const cand = without.slice(0, pos).concat(chunk, without.slice(pos));
+          if (scoreTour(cand, matrix, indexOf, byId, origen) + 0.5 < base) {
+            tour = cand;
+            moved = true;
+            i = tour.length;
+            break;
+          }
+        }
+      }
+    }
+    if (moved) continue;
+    for (let i = ancla; i < tour.length - 1; i += 1) {
+      for (let j = i + 2; j < tour.length; j += 1) {
+        const cand = tour.slice(0, i).concat(tour.slice(i, j + 1).reverse(), tour.slice(j + 1));
+        if (scoreTour(cand, matrix, indexOf, byId, origen) + 0.5 < base) {
+          tour = cand;
+          moved = true;
+          i = tour.length;
+          break;
+        }
+      }
+    }
+  }
+  return tour;
+}
+
+function mejorCandidato(cands, matrix, indexOf, byId, origen, ids) {
+  const seen = new Set();
+  let best = null;
+  let bestScore = Infinity;
+  for (const cand of cands) {
+    if (!cand || cand.length !== ids.length) continue;
+    if (new Set(cand).size !== ids.length) continue;
+    const key = cand.join(',');
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const score = scoreTour(cand, matrix, indexOf, byId, origen);
+    if (best == null || score < bestScore) {
+      bestScore = score;
+      best = cand;
+    }
+  }
+  return best;
 }
 
 function ordenPorZonas(paradas, bodega, matrix) {
@@ -294,19 +364,19 @@ function ordenPorZonas(paradas, bodega, matrix) {
     ? bodega
     : conPunto[0];
   if (conPunto.length === 1) return [conPunto[0].id, ...sinPunto.map((parada) => parada.id)];
-  const centro = centroDe(conPunto);
-  const horario = rotarAlCercano(conPunto.slice().sort((a, b) => angulo(centro, a) - angulo(centro, b)), origen);
-  const antihorario = rotarAlCercano(conPunto.slice().sort((a, b) => angulo(centro, b) - angulo(centro, a)), origen);
-  const norte = sentidoNorte(horario) >= sentidoNorte(antihorario) ? horario : antihorario;
-  const salida = coloniaAlSalir(norte);
-  const ids = quiereSur(salida, origen, centro)
-    ? orientarAlSur(salida.map((punto) => punto.id), conPunto)
-    : salida.map((punto) => punto.id);
-  const byId = new Map(conPunto.map((punto) => [punto.id, punto]));
-  const cerca = encadenarCerca(cascoAlSur(ids.map((id) => byId.get(id)).filter(Boolean), centro));
   const indexOf = indexOfIds(conPunto.map((punto) => punto.id));
-  const elegido = partirRegreso(cerca, origen, centro, matrix, indexOf);
-  return [...elegido.map((punto) => punto.id), ...sinPunto.map((parada) => parada.id)];
+  const byId = new Map(conPunto.map((punto) => [punto.id, punto]));
+  const { best, second } = ventanasLejanas(conPunto, origen);
+  const ids = conPunto.map((punto) => punto.id);
+  const cands = [
+    tourOval(conPunto, origen, best.miembros, 1, matrix, indexOf, byId),
+    tourOval(conPunto, origen, best.miembros, -1, matrix, indexOf, byId),
+    second ? tourOval(conPunto, origen, second.miembros, null, matrix, indexOf, byId) : null,
+    tourLibre(conPunto, origen, matrix, indexOf, byId, true),
+  ];
+  const ganador = mejorCandidato(cands, matrix, indexOf, byId, origen, ids)
+    || tourLibre(conPunto, origen, matrix, indexOf, byId, true);
+  return [...ganador, ...sinPunto.map((parada) => parada.id)];
 }
 
 function costoArco(fromId, toId, matrix, indexOf, byId, origen) {
@@ -551,5 +621,7 @@ module.exports = {
   orientarAlSur,
   refinarTourGoogle,
   asignacionesDeOrden,
+  costoHibrido,
+  ventanasLejanas,
   BODEGA_ID,
 };

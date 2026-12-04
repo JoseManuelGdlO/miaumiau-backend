@@ -114,7 +114,9 @@ test('en círculo el más cercano a la bodega va primero y no cierra en el más 
   ];
   const orden = ordenRuta(paradas, [], 'circular', bodega);
   expect(orden[0]).toBe(1);
-  expect(orden.indexOf(10)).toBeLessThan(orden.indexOf(21));
+  expect(orden[orden.length - 1]).not.toBe(21);
+  expect(metrosB(bodega, paradas.find((p) => p.id === orden[orden.length - 1])))
+    .toBeLessThan(metrosB(bodega, paradas.find((p) => p.id === 21)));
   expect(new Set(orden)).toEqual(new Set([21, 1, 10, 18]));
 });
 
@@ -133,8 +135,8 @@ test('en círculo sube al norte y cierra del lado de la bodega, no en el noreste
   const orden = ordenRuta(paradas, [], 'circular', bodega);
   expect(orden[0]).toBe('Aconcagua');
   expect(orden.indexOf('Mimbres')).toBe(1);
-  expect(orden.indexOf('Alika')).toBeLessThan(orden.indexOf('SanAntonio'));
-  expect(orden.indexOf('Coyuquilla')).toBeLessThan(orden.indexOf('SanAntonio'));
+  expect(orden.indexOf('SanAntonio')).toBeLessThan(orden.indexOf('Alika'));
+  expect(orden[orden.length - 1]).not.toBe('SanAntonio');
 });
 
 test('más rápida hace el oeste al salir, sigue al norte y termina en el sur', () => {
@@ -152,7 +154,8 @@ test('más rápida hace el oeste al salir, sigue al norte y termina en el sur', 
   const orden = ordenRuta(paradas, [], 'distancia', bodega);
   expect(orden[0]).toBe('Aconcagua');
   expect(orden.indexOf('Mimbres')).toBeLessThan(orden.indexOf('Doroteo'));
-  expect(orden.indexOf('Alika')).toBeLessThan(orden.indexOf('SanAntonio'));
+  expect(orden.indexOf('SanAntonio')).toBeLessThan(orden.indexOf('Alika'));
+  expect(orden[orden.length - 1]).toBe('Alika');
 });
 
 test('más rápida no sale de la zona mientras quede un pedido al lado', () => {
@@ -301,6 +304,125 @@ test('de paso solo entra si acorta el tour de Google', () => {
   const matrix = matrizLinea([bodega, ...paradas]);
   expect(refinarTourGoogle(['A', 'C', 'B'], paradas, matrix, bodega)).toEqual(['A', 'B', 'C']);
   expect(refinarTourGoogle(['A', 'B', 'C'], paradas, matrix, bodega)).toEqual(['A', 'B', 'C']);
+});
+
+function metrosB(a, b) {
+  const kmLat = (Number(b.lat) - Number(a.lat)) * 111;
+  const kmLng = (Number(b.lng) - Number(a.lng)) * 111 * Math.cos(((Number(a.lat) + Number(b.lat)) / 2) * Math.PI / 180);
+  return Math.hypot(kmLat, kmLng) * 1000;
+}
+
+const HOY_25 = [
+  { id: 1, lat: 24.01726, lng: -104.6987041 },
+  { id: 2, lat: 24.0313344, lng: -104.6903361 },
+  { id: 3, lat: 24.0350841, lng: -104.6988701 },
+  { id: 4, lat: 24.036916, lng: -104.682383 },
+  { id: 5, lat: 24.0369241, lng: -104.6823723 },
+  { id: 6, lat: 24.0382298, lng: -104.6743383 },
+  { id: 7, lat: 24.0113596, lng: -104.6633671 },
+  { id: 8, lat: 24.0136181, lng: -104.6632545 },
+  { id: 9, lat: 24.0250846, lng: -104.6539143 },
+  { id: 10, lat: 24.0301096, lng: -104.6530882 },
+  { id: 11, lat: 23.9849962, lng: -104.6689854 },
+  { id: 12, lat: 23.9876923, lng: -104.6633979 },
+  { id: 13, lat: 23.9864952, lng: -104.6589994 },
+  { id: 14, lat: 23.995591, lng: -104.6628761 },
+  { id: 15, lat: 23.9962318, lng: -104.6524338 },
+  { id: 16, lat: 24.0304837, lng: -104.6262276 },
+  { id: 17, lat: 24.0460821, lng: -104.6294001 },
+  { id: 18, lat: 24.0568985, lng: -104.630254 },
+  { id: 19, lat: 24.0547267, lng: -104.6407688 },
+  { id: 20, lat: 24.0463631, lng: -104.6454427 },
+  { id: 21, lat: 24.0643593, lng: -104.6191497 },
+  { id: 22, lat: 24.0655812, lng: -104.6192873 },
+  { id: 23, lat: 24.0519935, lng: -104.598985 },
+  { id: 24, lat: 24.0634094, lng: -104.5897695 },
+  { id: 25, lat: 24.0591927, lng: -104.5846215 },
+];
+
+test('hoy 25 pines: NE antes que el sur y cierra cerca de la bodega', () => {
+  const { ordenRuta, matrizLinea } = require('./route-order');
+  const bodega = { lat: 24.018, lng: -104.696 };
+  const matrix = matrizLinea([bodega, ...HOY_25]);
+  const circular = ordenRuta(HOY_25, matrix, 'circular', bodega);
+  const distancia = ordenRuta(HOY_25, matrix, 'distancia', bodega);
+  expect(circular).toEqual(distancia);
+  expect(circular[0]).toBe(1);
+  const neIdx = Math.min(circular.indexOf(24), circular.indexOf(25));
+  const surIdx = Math.min(circular.indexOf(11), circular.indexOf(12), circular.indexOf(13));
+  expect(neIdx).toBeLessThan(surIdx);
+  const last = HOY_25.find((p) => p.id === circular[circular.length - 1]);
+  const far = HOY_25.reduce((mejor, p) => (metrosB(bodega, p) > metrosB(bodega, mejor) ? p : mejor));
+  expect(metrosB(bodega, last)).toBeLessThan(metrosB(bodega, far));
+});
+
+test('el cono junta pines a caballo N/NE en una sola ventana', () => {
+  const { ventanasLejanas } = require('./route-order');
+  const bodega = { lat: 24.02, lng: -104.68 };
+  const puntos = [
+    { id: 'N', lat: 24.09, lng: -104.68 },
+    { id: 'NE', lat: 24.08, lng: -104.62 },
+    { id: 'S', lat: 23.94, lng: -104.68 },
+  ];
+  const { best } = ventanasLejanas(puntos, bodega);
+  const ids = best.miembros.map((p) => p.id).sort();
+  expect(ids).toEqual(['N', 'NE']);
+  expect(ids).not.toContain('S');
+});
+
+test('un tour que termina lejos pierde el torneo frente a uno que cierra cerca', () => {
+  const { ordenRuta } = require('./route-order');
+  const bodega = { lat: 24, lng: -104 };
+  const paradas = [
+    { id: 'cerca', lat: 24.005, lng: -104.002 },
+    { id: 'ne', lat: 24.12, lng: -103.82 },
+    { id: 'ne2', lat: 24.11, lng: -103.84 },
+    { id: 'sur', lat: 23.97, lng: -104.01 },
+  ];
+  const orden = ordenRuta(paradas, [], 'circular', bodega);
+  expect(orden[0]).toBe('cerca');
+  expect(orden[orden.length - 1]).not.toBe('ne');
+  const last = paradas.find((p) => p.id === orden[orden.length - 1]);
+  const far = paradas.find((p) => p.id === 'ne');
+  expect(metrosB(bodega, last)).toBeLessThan(metrosB(bodega, far));
+});
+
+test('el costo híbrido prefiere el arco rápido aunque mida más metros', () => {
+  const { costoHibrido, ordenDesdeBodega } = require('./route-order');
+  expect(costoHibrido(1000)).toBe(1000);
+  const matrix = [
+    [0, costoHibrido(800, 400), costoHibrido(1500, 20)],
+    [costoHibrido(800, 400), 0, costoHibrido(2000, 80)],
+    [costoHibrido(1500, 20), costoHibrido(2000, 80), 0],
+  ];
+  expect(ordenDesdeBodega(['camellon', 'bulevar'], matrix)).toEqual(['bulevar', 'camellon']);
+});
+
+test('distanceMatrix mezcla metros y segundos', async () => {
+  const { distanceMatrix, costoHibrido } = require('./route-order');
+  const httpGet = async () => ({
+    data: {
+      status: 'OK',
+      rows: [
+        { elements: [
+          { status: 'OK', distance: { value: 0 }, duration: { value: 0 } },
+          { status: 'OK', distance: { value: 1500 }, duration: { value: 20 } },
+        ] },
+        { elements: [
+          { status: 'OK', distance: { value: 1600 }, duration: { value: 80 } },
+          { status: 'OK', distance: { value: 0 }, duration: { value: 0 } },
+        ] },
+      ],
+    },
+  });
+  const matrix = await distanceMatrix(
+    [{ lat: 24, lng: -104 }, { lat: 24.01, lng: -104 }],
+    'k',
+    httpGet,
+  );
+  expect(matrix[0][1]).toBe(costoHibrido(1500, 20));
+  expect(matrix[1][0]).toBe(costoHibrido(1600, 80));
+  expect(matrix[0][1]).not.toBe(matrix[1][0]);
 });
 
 test('sin modo o con distancia ignora el corte de las 12:00', () => {
