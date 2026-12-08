@@ -348,6 +348,24 @@ function cacheClienteVale(cliente, geo) {
   return normalizarDir(cliente.direccion_entrega) === geo ? punto : null;
 }
 
+function pinDeClienteParaPedido(pedido) {
+  const cliente = pedido?.cliente;
+  const punto = puntoDe(cliente);
+  if (!punto || !pedido?.direccion_entrega) return null;
+  const geo = normalizarDir(pedido.direccion_entrega);
+  if (normalizarDir(cliente.direccion_entrega) === geo) return punto;
+  if (cliente.direccion_geo && cliente.direccion_geo === geo) return punto;
+  return null;
+}
+
+function pinPrestado(pedido, punto) {
+  const actual = puntoDe(punto);
+  const cliente = puntoDe(pedido?.cliente);
+  if (!actual || !cliente) return false;
+  if (pinDeClienteParaPedido(pedido)) return false;
+  return Math.abs(actual.lat - cliente.lat) < 0.00001 && Math.abs(actual.lng - cliente.lng) < 0.00001;
+}
+
 async function cargarCliente(pedido, deps = {}) {
   if (pedido?.cliente && (pedido.cliente.lat != null || typeof pedido.cliente.update === 'function')) {
     return pedido.cliente;
@@ -527,6 +545,8 @@ module.exports = {
   etaProxima,
   construirTrazado,
   geocodePedido,
+  pinDeClienteParaPedido,
+  pinPrestado,
   GPS_FRESCO_MS,
   ETA_CACHE_MS,
 };

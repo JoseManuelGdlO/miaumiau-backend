@@ -200,11 +200,10 @@ function consultasDeDireccion(address, { colonia, ciudad, estado, codigo_postal 
   const parts = limpio.split(',').map((s) => s.trim()).filter(Boolean);
   const conNumero = parts.filter((p) => /\d/.test(p) && !/^\d{5}\b/.test(p));
   const cola = [colonia, codigo_postal, ciudad, estado, 'México'].filter((v) => v && !yaTrae(limpio, v));
-  const queries = [];
-  for (const calle of conNumero) queries.push([calle, ...cola].join(', '));
-  queries.push(limpio);
+  const queries = [limpio];
   const original = String(address || '').trim();
   if (original && original !== limpio) queries.push(original);
+  for (const calle of conNumero) queries.push([calle, ...cola].join(', '));
   return [...new Set(queries.filter(Boolean))];
 }
 
@@ -251,10 +250,22 @@ function coordsDe(data) {
   return elegirMejor(data?.status === 'OK' ? data.results : []);
 }
 
+function pinPrimero(data) {
+  if (data?.status !== 'OK') return null;
+  return pinDeResultado(data.results?.[0]);
+}
+
 async function resolverDireccion({ address, ciudad, colonia, codigo_postal, estado, bodega } = {}, apiKey, httpGet) {
   const ancla = bodegaDe({ ciudad, estado, bodega });
   const bounds = boundsDe(ancla);
   const extra = { codigo_postal, bounds };
+  const cruda = String(address || '').trim();
+  if (cruda) {
+    const talCual = pinPrimero(await callGeocodeApi(cruda, apiKey, { bounds }, httpGet));
+    if (talCual && cabeEnCiudad(talCual.formatted_address, ciudad, estado) && pinAceptable(talCual, ancla)) {
+      return { ...talCual, aproximado: false };
+    }
+  }
   for (const query of consultasDeDireccion(address, { colonia, ciudad, estado, codigo_postal })) {
     const best = elegirMejor((await callGeocodeApi(query, apiKey, extra, httpGet)).results);
     if (best && cabeEnCiudad(best.formatted_address, ciudad, estado) && pinAceptable(best, ancla)) {
