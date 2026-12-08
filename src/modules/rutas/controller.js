@@ -10,7 +10,7 @@ const { reencolarNoEntregados } = require('../pedidos/reencolar');
 const { avisar } = require('../push-nativo');
 const { avisoDeEvento } = require('../app-repartidor/avisos');
 const { refrescarCargaEnValidacion, olvidarOrdenRuta, ordenarUnaRuta } = require('../app-repartidor/service');
-const { geocodePedido, refrescarPolylineRuta, puntoDe } = require('../maps/google');
+const { geocodePedido, refrescarPolylineRuta, puntoDe, pinDeClienteParaPedido, pinPrestado } = require('../maps/google');
 const { Logger } = require('../../utils/logger');
 
 const log = new Logger('Rutas');
@@ -22,12 +22,12 @@ async function coordsDePedido(pedidoRow) {
 async function rellenarCoordsParada(rutaPedido, data) {
   // shortcut: solo geocodifica paradas sin pin y las guarda, para no pegarle a Maps en cada reload
   const actual = puntoDe({ lat: data.lat, lng: data.lng });
-  if (actual) {
+  if (actual && !pinPrestado(data.pedido, actual)) {
     data.lat = actual.lat;
     data.lng = actual.lng;
     return false;
   }
-  const coords = puntoDe(data.pedido) || puntoDe(data.pedido?.cliente) || await coordsDePedido(rutaPedido.pedido);
+  const coords = puntoDe(data.pedido) || pinDeClienteParaPedido(data.pedido) || await coordsDePedido(rutaPedido.pedido);
   if (!coords) {
     data.lat = null;
     data.lng = null;

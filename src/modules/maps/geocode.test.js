@@ -17,7 +17,76 @@ test('consultasDeDireccion saca la calle con número', () => {
     'Av. Nazas, Teresa de Calcuta 300 Esquina, Universal, 34165 Durango, Dgo.',
     { ciudad: 'Durango', estado: 'Durango', codigo_postal: '34165' },
   );
-  expect(q[0]).toMatch(/Teresa de Calcuta 300/i);
+  expect(q[0]).toMatch(/Av\. Nazas/i);
+  expect(q.some((s) => /Teresa de Calcuta 300/i.test(s))).toBe(true);
+});
+
+test('resolverDireccion usa el primer punto de la dirección pegada', async () => {
+  const httpGet = jest.fn(async () => ({
+    data: {
+      status: 'OK',
+      results: [
+        {
+          types: ['premise'],
+          geometry: { location: { lat: 24.013171, lng: -104.644983 }, location_type: 'ROOFTOP' },
+          formatted_address: 'Calle Nazas 300, Universal, 34165 Durango, Dgo.',
+          place_id: 'pegada',
+        },
+        {
+          types: ['street_address'],
+          geometry: { location: { lat: 24.013414, lng: -104.650432 }, location_type: 'ROOFTOP' },
+          formatted_address: 'Teresa de Calcuta 300, Universal, 34165 Durango, Dgo.',
+          place_id: 'farmacia',
+        },
+      ],
+    },
+  }));
+  const address = 'Av. Nazas, Teresa de Calcuta 300 Esquina, Universal, 34165 Durango, Dgo.';
+  const pin = await resolverDireccion({
+    address,
+    ciudad: 'Durango',
+    estado: 'Durango',
+    codigo_postal: '34165',
+  }, 'k', httpGet);
+  expect(pin.place_id).toBe('pegada');
+  expect(httpGet.mock.calls[0][1].params.address).toBe(address);
+  expect(httpGet.mock.calls[0][1].params.components).toBe('country:MX');
+});
+
+test('resolverDireccion se queda con el pin de la dirección completa', async () => {
+  const httpGet = jest.fn(async (_url, { params }) => {
+    if (String(params.address).startsWith('Teresa')) {
+      return {
+        data: {
+          status: 'OK',
+          results: [{
+            types: ['street_address'],
+            geometry: { location: { lat: 24.013414, lng: -104.650432 }, location_type: 'ROOFTOP' },
+            formatted_address: 'Teresa de Calcuta 300, Universal, 34165 Durango, Dgo.',
+            place_id: 'farmacia',
+          }],
+        },
+      };
+    }
+    return {
+      data: {
+        status: 'OK',
+        results: [{
+          types: ['premise', 'street_address'],
+          geometry: { location: { lat: 24.013171, lng: -104.644983 }, location_type: 'ROOFTOP' },
+          formatted_address: 'Calle Nazas 300, Universal, 34165 Durango, Dgo.',
+          place_id: 'oxxo',
+        }],
+      },
+    };
+  });
+  const pin = await resolverDireccion({
+    address: 'Av. Nazas, Teresa de Calcuta 300 Esquina, Universal, 34165 Durango, Dgo.',
+    ciudad: 'Durango',
+    estado: 'Durango',
+    codigo_postal: '34165',
+  }, 'k', httpGet);
+  expect(pin.place_id).toBe('oxxo');
 });
 
 test('elegirMejor prefiere street_address ROOFTOP sobre route', () => {

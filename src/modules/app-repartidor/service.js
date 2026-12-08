@@ -41,7 +41,7 @@ const { soltarParadasAbiertas } = require('../pedidos/reencolar');
 const { Logger } = require('../../utils/logger');
 const { mapaMetricas, fetchMetricas } = require('../repartidores/metricas');
 const { repartoBloqueado } = require('./deposito-pendiente');
-const { geocodePedido, puntoDe } = require('../maps/google');
+const { geocodePedido, puntoDe, pinDeClienteParaPedido, pinPrestado } = require('../maps/google');
 
 const log = new Logger('AppRepartidor');
 const PACKAGE_CODE_TEMPLATE_NAME = 'codigo_paquete';
@@ -296,19 +296,32 @@ async function asegurarCoordsRuta(rutas, deps = {}) {
     for (const rp of ruta.pedidos || []) {
       const pedido = rp.pedido;
       if (!pedido || pedido.estado === 'cancelado' || pedido.baja_logica) continue;
-      const actual = puntoDe(rp) || puntoDe(pedido.cliente);
-      if (actual && !esCentroCiudad(actual)) {
-        if (!puntoDe(rp)) {
-          rp.lat = actual.lat;
-          rp.lng = actual.lng;
+      const guardado = puntoDe(rp);
+      const prestado = pinPrestado(pedido, guardado);
+      const propio = prestado ? null : (guardado || pinDeClienteParaPedido(pedido));
+      if (propio && !esCentroCiudad(propio)) {
+        if (!guardado) {
+          rp.lat = propio.lat;
+          rp.lng = propio.lng;
         }
         continue;
       }
       const coords = await geocodePedido(pedido, {
         ...deps,
-        skipCache: !actual || esCentroCiudad(actual),
+        skipCache: Boolean(prestado) || !guardado || esCentroCiudad(guardado),
       });
-      if (!coords) continue;
+      if (!coords) {
+        if (prestado) {
+          rp.lat = null;
+          rp.lng = null;
+          if (typeof rp.update === 'function') {
+            try { await rp.update({ lat: null, lng: null }); } catch (error) {
+              log.warn('No se limpió el pin prestado', { message: error.message });
+            }
+          }
+        }
+        continue;
+      }
       rp.lat = coords.lat;
       rp.lng = coords.lng;
       if (typeof rp.update === 'function') {
@@ -330,9 +343,10 @@ function resumenDesdeRutas(rutas) {
       const pedido = rp.pedido;
       if (!pedido || pedido.estado === 'cancelado' || pedido.baja_logica) continue;
       const { sueltos, paquetes } = desglosePedido(pedido);
-      const fuente = Number.isFinite(Number(rp.lat)) && Number(rp.lat) !== 0 && Number.isFinite(Number(rp.lng)) && Number(rp.lng) !== 0
-        ? rp
-        : pedido.cliente;
+      const propio = pinPrestado(pedido, rp) ? null : rp;
+      const fuente = Number.isFinite(Number(propio?.lat)) && Number(propio?.lat) !== 0 && Number.isFinite(Number(propio?.lng)) && Number(propio?.lng) !== 0
+        ? propio
+        : (pinDeClienteParaPedido(pedido) ? pedido.cliente : null);
       const lat = fuente?.lat == null ? null : Number(fuente.lat);
       const lng = fuente?.lng == null ? null : Number(fuente.lng);
       pedidos.push({
@@ -1088,6 +1102,7 @@ async function listarPedidos(deps = {}) {
     order: [[{ model: db.RutaPedido, as: 'pedidos' }, 'orden_entrega', 'ASC']],
   });
   await anotarMinutos(deps, rutas);
+  await asegurarCoordsRuta(rutas, deps);
   const franja = deps.franja === 'tarde' || deps.franja === 'manana' ? deps.franja : null;
   const pedidos = [];
   for (const ruta of rutas) {
@@ -2433,17 +2448,17 @@ async function ubicacionPedido(deps = {}) {
   const pegadoAlGps = (p) => p && gps && Math.abs(p.lat - gps.lat) < 0.0007 && Math.abs(p.lng - gps.lng) < 0.0007;
   let punto = puntoDe(rutaPedido);
   // shortcut: coords pegadas al GPS son del repartidor, no del domicilio
-  if (pegadoAlGps(punto)) punto = null;
+  if (pegadoAlGps(punto) || pinPrestado(rutaPedido.pedido, punto)) punto = null;
   if (!punto) {
     try {
-      const cliente = puntoDe(rutaPedido.pedido?.cliente);
-      const cacheSucia = pegadoAlGps(cliente);
-      punto = cacheSucia ? null : cliente;
+      const cacheSucia = pegadoAlGps(puntoDe(rutaPedido.pedido?.cliente));
+      punto = pinDeClienteParaPedido(rutaPedido.pedido);
+      if (pegadoAlGps(punto)) punto = null;
       if (!punto) {
         const delPedido = puntoDe(rutaPedido.pedido);
         punto = pegadoAlGps(delPedido) ? null : delPedido;
       }
-      if (!punto) punto = puntoDe(await geocodePedido(rutaPedido.pedido, { ...deps, skipCache: cacheSucia }));
+      if (!punto) punto = puntoDe(await geocodePedido(rutaPedido.pedido, { ...deps, skipCache: cacheSucia || pinPrestado(rutaPedido.pedido, rutaPedido) }));
       if (pegadoAlGps(punto)) punto = null;
       if (punto && typeof rutaPedido.update === 'function') {
         await rutaPedido.update({

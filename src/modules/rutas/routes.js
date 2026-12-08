@@ -87,7 +87,7 @@ const updateRutaValidation = [
     .withMessage('El estado debe ser: planificada, en_progreso, completada o cancelada'),
   
   body('notas')
-    .optional()
+    .optional({ nullable: true })
     .isLength({ max: 500 })
     .withMessage('Las notas no pueden exceder 500 caracteres'),
   

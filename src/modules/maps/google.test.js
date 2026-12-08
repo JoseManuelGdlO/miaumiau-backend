@@ -4,6 +4,7 @@ const {
   gpsDe,
   construirTrazado,
   geocodePedido,
+  pinDeClienteParaPedido,
   asegurarPolyline,
   refrescarPolylineRuta,
   tourPorTiempo,
@@ -87,6 +88,24 @@ test('geocodePedido skipCache ignora coords pegadas al GPS', async () => {
   }, { mapsApagada: false, skipCache: true, apiKey: 'k', resolver: { resolverDireccion } });
   expect(punto).toEqual({ lat: 24.05, lng: -104.70 });
   expect(resolverDireccion).toHaveBeenCalled();
+});
+
+test('pinDeClienteParaPedido no presta el pin si la dirección es otra', () => {
+  const { pinPrestado } = require('./google');
+  const cliente = {
+    lat: 24.02,
+    lng: -104.66,
+    direccion_entrega: 'Chedraui Blvd. Domingo Arrieta',
+    direccion_geo: 'calle alamos 101',
+  };
+  expect(pinDeClienteParaPedido({
+    direccion_entrega: 'Chedraui Blvd. Domingo Arrieta',
+    cliente,
+  })).toEqual({ lat: 24.02, lng: -104.66 });
+  const nazas = { direccion_entrega: 'Av. Nazas, Teresa de Calcuta 300', cliente };
+  expect(pinDeClienteParaPedido(nazas)).toBeNull();
+  expect(pinPrestado(nazas, { lat: 24.02, lng: -104.66 })).toBe(true);
+  expect(pinPrestado({ direccion_entrega: 'Chedraui Blvd. Domingo Arrieta', cliente }, { lat: 24.02, lng: -104.66 })).toBe(false);
 });
 
 test('geocodePedido no pega API si el cliente ya tiene coords', async () => {
