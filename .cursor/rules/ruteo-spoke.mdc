@@ -18,6 +18,6 @@ Costo de arco: Distance Matrix **metros y segundos**, `0.75*m + 0.25*s*8.33`. Si
 
 ## Cada caso nuevo es un test
 
-Si Spoke o un humano corrige un mapa (Durango 21 TEST / Feria: Villas antes que Isabel, Madero en la ida, Pino al final; hoy 25: NE ~24.06,-104.58 antes que el sur ~23.98,-104.66), **añade o ajusta un test en `route-order.test.js`** con esas coords. No hardcodees swaps. Círculo y distancia deben dar el mismo orden.
+Si Spoke o un humano corrige un mapa (Durango 21 TEST / Feria: Villas antes que Isabel, Madero en la ida, Pino al final; hoy 25: NE ~24.06,-104.58 antes que el sur ~23.98,-104.66; 9 dic: el pin a ≤400 m del tramo de ida va antes del extremo noreste; 14 dic: el pin junto a la salida oeste va antes del noreste), **añade o ajusta un test en `route-order.test.js`** con esas coords. No hardcodees swaps. Círculo y distancia deben dar el mismo orden.
 
 Si el cambio rompe un fixture viejo, el heurístico está mal: no borres el caso para que pase. Ajústalo al Spoke solo si el assert viejo contradice colonia → racimo lejano → cierre cerca de B.
