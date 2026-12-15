@@ -288,7 +288,7 @@ function scoreTour(chain, matrix, indexOf, byId, origen) {
   if (!chain.length) return Infinity;
   const total = largoAbierto(chain, matrix, indexOf, byId, origen);
   const cierre = costoArco(chain[chain.length - 1], null, matrix, indexOf, byId, origen);
-  return total + 1.5 * cierre;
+  return total + 1.5 * cierre + penalizarDePaso(chain, matrix, indexOf, byId, origen);
 }
 
 function pulirTour(ids, matrix, indexOf, byId, origen, nAncla) {
@@ -329,6 +329,10 @@ function pulirTour(ids, matrix, indexOf, byId, origen, nAncla) {
         }
       }
     }
+  }
+  const dePaso = pasarPorElCamino(tour, matrix, indexOf, byId, origen);
+  if (scoreTour(dePaso, matrix, indexOf, byId, origen) + 0.5 < scoreTour(tour, matrix, indexOf, byId, origen)) {
+    return dePaso;
   }
   return tour;
 }
@@ -400,6 +404,25 @@ function largoAbierto(chain, matrix, indexOf, byId, origen) {
 
 const DESVIO_M = 400;
 
+// un pin a ≤400 m de un tramo de ida se cobra: si no, el regreso a bodega lo deja para el final
+function penalizarDePaso(chain, matrix, indexOf, byId, origen) {
+  let pen = 0;
+  for (let i = 0; i < chain.length - 1; i += 1) {
+    const a = chain[i];
+    const c = chain[i + 1];
+    const dA = metrosLinea(origen, byId.get(a));
+    const dC = metrosLinea(origen, byId.get(c));
+    if (dC + 30 < dA) continue;
+    for (let j = i + 2; j < chain.length; j += 1) {
+      const extra = costoArco(a, chain[j], matrix, indexOf, byId, origen)
+        + costoArco(chain[j], c, matrix, indexOf, byId, origen)
+        - costoArco(a, c, matrix, indexOf, byId, origen);
+      if (extra <= DESVIO_M) pen += extra;
+    }
+  }
+  return pen;
+}
+
 function pasarPorElCamino(chain, matrix, indexOf, byId, origen) {
   let tour = chain.slice();
   let moved = true;
@@ -421,7 +444,7 @@ function pasarPorElCamino(chain, matrix, indexOf, byId, origen) {
         const dB = metrosLinea(origen, byId.get(b));
         const dC = c == null ? 0 : metrosLinea(origen, byId.get(c));
         if (dC + 30 < dA) continue;
-        if (dB < dA - 30 || dB > dC + 30) continue;
+        if (dB > dC + 30) continue;
         const without = tour.filter((id) => id !== b);
         const insertAt = without.indexOf(a) + 1;
         tour = without.slice(0, insertAt).concat(b, without.slice(insertAt));
