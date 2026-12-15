@@ -35,6 +35,7 @@ const { distanceMatrix, matrizLinea, ordenRuta, asignacionesDeOrden } = require(
 const { ventanaDeHorario } = require('../pedidos/horario');
 const jornadaPaquetes = require('./jornada-paquetes');
 const { analizarFoto, decidirLectura, historialDesde, marcasDeTiempo, normalizarTipo, resumenEvidencias } = require('./evidencia');
+const { leerHorarioCarga } = require('../configuracion/horario-carga');
 const { evidenciasOcultas } = require('../configuracion/cache');
 const { avisarSiguiente, minutosEntre, abierto } = require('./aviso-siguiente');
 const { soltarParadasAbiertas } = require('../pedidos/reencolar');
@@ -726,10 +727,12 @@ async function guardarEvidencia(deps = {}) {
   }
   const marcas = marcasDeTiempo({ fechaCaptura: deps.fechaCaptura });
   const { lectura, imagenHash } = await analizarFoto({ tipo, filePath: deps.file.path, mime: deps.file.mimetype });
+  const horario = tipo === 'combustible' ? await leerHorarioCarga(deps) : null;
   const decision = decidirLectura(tipo, lectura, marcas, {
     politica: deps.politica,
     historial: historialDesde(await historialPrevio(deps, jornada, tipo)),
     imagenHash,
+    horario,
   });
   const nombre = deps.repartidor?.nombre_completo;
   const previas = jornada.evidencias && typeof jornada.evidencias === 'object' ? jornada.evidencias : {};

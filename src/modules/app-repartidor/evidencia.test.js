@@ -201,23 +201,59 @@ test('sin fechaCaptura la recepción se usa como captura y queda marcado', () =>
   expect(marcas.fechaCapturaOrigen).toBe('recepcion');
 });
 
-test('combustible a partir de las 6:00 p.m. CDMX genera alerta AFTER_CUTOFF_TIME y antes no', () => {
-  const antes = decidirLectura('combustible', lectura({
+test('la carga fuera del horario configurado alerta y dentro no', () => {
+  const marcas = (hora) => ({
+    fechaCaptura: `2026-11-24T${hora}-06:00`,
+    fechaRecepcion: `2026-11-24T${hora}-06:00`,
+    fechaCapturaOrigen: 'cliente',
+  });
+  const carga = (hora) => decidirLectura('combustible', lectura({
     kilometraje: 1000,
     odometro_tablero: 1000,
     costo_mxn: 800,
-    fecha_hora_ticket: '2026-11-24T17:55:00',
-  }), { fechaCaptura: '2026-11-24T17:56:00-06:00', fechaRecepcion: '2026-11-24T17:56:00-06:00', fechaCapturaOrigen: 'cliente' });
-  expect(antes.alertas.map((a) => a.codigo)).not.toContain('AFTER_CUTOFF_TIME');
+    fecha_hora_ticket: `2026-11-24T${hora}`,
+  }), marcas(hora));
+  expect(carga('14:59:00').alertas.map((a) => a.codigo)).toContain('AFTER_CUTOFF_TIME');
+  expect(carga('15:00:00').alertas.map((a) => a.codigo)).not.toContain('AFTER_CUTOFF_TIME');
+  expect(carga('17:30:00').alertas.map((a) => a.codigo)).not.toContain('AFTER_CUTOFF_TIME');
+  expect(carga('20:00:00').alertas.map((a) => a.codigo)).not.toContain('AFTER_CUTOFF_TIME');
+  expect(carga('20:01:00').alertas.map((a) => a.codigo)).toContain('AFTER_CUTOFF_TIME');
 
-  const tarde = decidirLectura('combustible', lectura({
+  const nuevo = { hora_inicio: '14:00', hora_fin: '19:00', zona_horaria: 'America/Mexico_City' };
+  const conRango = (hora) => decidirLectura('combustible', lectura({
     kilometraje: 1000,
     odometro_tablero: 1000,
     costo_mxn: 800,
-    fecha_hora_ticket: '2026-11-24T18:05:00',
-  }), { fechaCaptura: '2026-11-24T18:06:00-06:00', fechaRecepcion: '2026-11-24T18:06:00-06:00', fechaCapturaOrigen: 'cliente' });
-  expect(tarde.estado).toBe('validada');
-  expect(tarde.alertas.map((a) => a.codigo)).toContain('AFTER_CUTOFF_TIME');
+    fecha_hora_ticket: `2026-11-24T${hora}`,
+  }), marcas(hora), { horario: nuevo });
+  expect(conRango('14:30:00').alertas.map((a) => a.codigo)).not.toContain('AFTER_CUTOFF_TIME');
+  expect(conRango('19:30:00').alertas.map((a) => a.codigo)).toContain('AFTER_CUTOFF_TIME');
+});
+
+test('un ticket de otro día que la captura marca TICKET_FECHA_DISTINTA', () => {
+  const distinta = decidirLectura('combustible', lectura({
+    kilometraje: 1000,
+    odometro_tablero: 1000,
+    costo_mxn: 800,
+    fecha_hora_ticket: '2026-11-19T17:00:00-06:00',
+  }), {
+    fechaCaptura: '2026-11-20T17:00:00-06:00',
+    fechaRecepcion: '2026-11-20T17:00:00-06:00',
+    fechaCapturaOrigen: 'cliente',
+  });
+  expect(distinta.alertas.map((a) => a.codigo)).toContain('TICKET_FECHA_DISTINTA');
+
+  const mismoDia = decidirLectura('combustible', lectura({
+    kilometraje: 1000,
+    odometro_tablero: 1000,
+    costo_mxn: 800,
+    fecha_hora_ticket: '2026-11-20T17:00:00-06:00',
+  }), {
+    fechaCaptura: '2026-11-20T17:02:00-06:00',
+    fechaRecepcion: '2026-11-20T17:02:00-06:00',
+    fechaCapturaOrigen: 'cliente',
+  });
+  expect(mismoDia.alertas.map((a) => a.codigo)).not.toContain('TICKET_FECHA_DISTINTA');
 });
 
 test('combustible con km igual al odómetro de inicio del mismo día no dispara repetido, pero menor sí dispara retroceso', () => {
