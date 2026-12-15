@@ -1,6 +1,7 @@
 const crypto = require("crypto");
 const fs = require("fs");
 const { z } = require("zod");
+const { HORARIO_DEFECTO, dentroDeHorario, fechaEnZona, mensajeHorario } = require("../configuracion/horario-carga");
 
 const POLITICA_BASE = {
   montoMin: 798,
@@ -8,7 +9,6 @@ const POLITICA_BASE = {
   toleranciaOdometroKm: 1,
   toleranciaTiempoMs: 10 * 60 * 1000,
   toleranciaMathMxn: 1.5,
-  horaLimiteCdmx: 18,
 };
 
 const confianza = z.enum(["alta", "media", "baja"]).nullable();
@@ -134,19 +134,6 @@ function horaTicket(valor) {
   const sinZona = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2})?$/.test(texto);
   const parsed = new Date(sinZona ? `${texto.replace(" ", "T")}-06:00` : texto);
   return Number.isNaN(parsed.getTime()) ? texto : parsed.toISOString();
-}
-
-function despuesDeLimiteCdmx(valor, horaLimite) {
-  if (!valor) return false;
-  const d = new Date(valor);
-  if (Number.isNaN(d.getTime())) return false;
-  const horaStr = new Intl.DateTimeFormat("en-US", {
-    timeZone: "America/Mexico_City",
-    hour: "2-digit",
-    hourCycle: "h23",
-  }).format(d);
-  const hora = Number(horaStr) % 24;
-  return Number.isFinite(hora) && hora >= horaLimite;
 }
 
 function marcasDeTiempo({ fechaCaptura, ahora = new Date() } = {}) {
@@ -348,18 +335,24 @@ function alertasDe(tipo, datos, marcas, opciones = {}) {
     }
   }
   if (tipo === "combustible") {
-    const ticketTarde = despuesDeLimiteCdmx(
-      datos.fecha_hora_ticket,
-      politica.horaLimiteCdmx,
-    );
-    const recepcionTarde = despuesDeLimiteCdmx(
-      marcas?.fechaRecepcion,
-      politica.horaLimiteCdmx,
-    );
-    if (ticketTarde || recepcionTarde) {
+    const horario = opciones.horario || HORARIO_DEFECTO;
+    const fechaTicket = datos.fecha_hora_ticket
+      ? fechaEnZona(datos.fecha_hora_ticket, horario.zona_horaria)
+      : null;
+    const fechaCaptura = marcas?.fechaCaptura
+      ? fechaEnZona(marcas.fechaCaptura, horario.zona_horaria)
+      : null;
+    if (fechaTicket && fechaCaptura && fechaTicket !== fechaCaptura) {
+      alertas.push({
+        codigo: "TICKET_FECHA_DISTINTA",
+        mensaje: "La fecha del ticket no es la misma que la de la captura.",
+      });
+    }
+    const cuando = datos.fecha_hora_ticket || marcas?.fechaRecepcion;
+    if (cuando && !dentroDeHorario(cuando, horario)) {
       alertas.push({
         codigo: "AFTER_CUTOFF_TIME",
-        mensaje: `La carga o el envío se registró a partir de las ${politica.horaLimiteCdmx}:00 h (hora CDMX).`,
+        mensaje: mensajeHorario(horario),
       });
     }
   }
