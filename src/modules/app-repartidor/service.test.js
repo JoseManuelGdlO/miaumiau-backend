@@ -384,7 +384,7 @@ test('obtenerJornada usa coords del cliente si la parada no las tiene', async ()
               numero_pedido: 'P-9',
               estado: 'confirmado',
               direccion_entrega: 'Calle 9',
-              cliente: { nombre_completo: 'Ana', lat: 24.05, lng: -104.70 },
+              cliente: { nombre_completo: 'Ana', lat: 24.05, lng: -104.70, direccion_entrega: 'Calle 9' },
               productos: [],
               paquetes: [],
             },
@@ -1387,8 +1387,8 @@ test('iniciarRuta avisa al primer cliente', async () => {
   expect(result).toEqual({ iniciado: true });
   expect(parada.liberado_en).toBeInstanceOf(Date);
   expect(parada.aviso_siguiente_en).toBeInstanceOf(Date);
-  expect(sends[0][2].body.text).toMatch(/en camino/);
-  expect(sends[0][2].body.text).toMatch(/código de entrega/);
+  expect(sends[0][2].body.text).toMatch(/siguiente/);
+  expect(sends[0][2].body.text).toMatch(/atento/);
 });
 
 test('liberarSiguienteParada avisa al siguiente cliente', async () => {
@@ -1417,7 +1417,7 @@ test('liberarSiguienteParada avisa al siguiente cliente', async () => {
   expect(siguiente.liberado_en).toBeInstanceOf(Date);
   expect(siguiente.aviso_siguiente_en).toBeInstanceOf(Date);
   expect(sends).toHaveLength(1);
-  expect(sends[0][2].body.text).toMatch(/en camino/);
+  expect(sends[0][2].body.text).toMatch(/siguiente/);
 });
 
 test('combustible se admite en jornada validada (checkout), odometro no, y cerrada bloquea ambas', async () => {

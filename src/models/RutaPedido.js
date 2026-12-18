@@ -33,11 +33,11 @@ module.exports = (sequelize, DataTypes) => {
       }
     },
     estado_entrega: {
-      type: DataTypes.ENUM('pendiente', 'en_camino', 'entregado', 'fallido'),
+      type: DataTypes.ENUM('pendiente', 'en_camino', 'entregado', 'fallido', 'omitido'),
       allowNull: false,
       defaultValue: 'pendiente',
       validate: {
-        isIn: [['pendiente', 'en_camino', 'entregado', 'fallido']]
+        isIn: [['pendiente', 'en_camino', 'entregado', 'fallido', 'omitido']]
       }
     },
     tiempo_estimado_entrega: {
@@ -97,6 +97,10 @@ module.exports = (sequelize, DataTypes) => {
       allowNull: true
     },
     aviso_siguiente_en: {
+      type: DataTypes.DATE,
+      allowNull: true
+    },
+    aviso_cerca_en: {
       type: DataTypes.DATE,
       allowNull: true
     },

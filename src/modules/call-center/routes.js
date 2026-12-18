@@ -44,6 +44,7 @@ router.post('/falla', ...guard, controller.avisarFalla);
 router.post('/solicitudes/:id/liberar-cierre', ...guard, controller.liberarCierre);
 router.post('/repartidores/:id/cierre-directo', ...guard, controller.cierreDirecto);
 router.post('/repartidores/:id/mensaje', ...guard, controller.responder);
+router.patch('/repartidores/:id/puede-omitir', ...guard, controller.permitirOmitir);
 router.get('/contactos', ...guard, controller.contactos);
 router.put('/contactos/:usuarioId', ...guard, controller.guardarContacto);
 

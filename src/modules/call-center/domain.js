@@ -227,6 +227,7 @@ function repartidorDto(repartidor) {
     nombre_completo: repartidor.nombre_completo,
     telefono: repartidor.telefono || null,
     es_prueba: Boolean(repartidor.es_prueba),
+    puede_omitir: Boolean(repartidor.puede_omitir),
     lat: Number.isFinite(lat) && lat !== 0 ? lat : null,
     lng: Number.isFinite(lng) && lng !== 0 ? lng : null,
   };
@@ -379,6 +380,7 @@ function toPedidoDia({ pedido, rutaPedido, ruta }) {
     estado_entrega: rutaPedido.estado_entrega,
     modificado: fueModificado(pedido),
     cliente: pedido.cliente?.nombre_completo || null,
+    cliente_id: pedido.cliente?.id || pedido.fkid_cliente || null,
     telefono: phoneOf(pedido),
     direccion: pedido.direccion_entrega || null,
     notas: pedido.notas || null,
