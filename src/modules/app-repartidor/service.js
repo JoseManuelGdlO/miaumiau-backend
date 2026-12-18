@@ -36,7 +36,7 @@ const { ventanaDeHorario } = require('../pedidos/horario');
 const jornadaPaquetes = require('./jornada-paquetes');
 const { analizarFoto, decidirLectura, historialDesde, marcasDeTiempo, normalizarTipo, resumenEvidencias } = require('./evidencia');
 const { evidenciasOcultas } = require('../configuracion/cache');
-const { avisarSiguiente, minutosEntre, abierto } = require('./aviso-siguiente');
+const { avisarSiguiente, avisarCerca, minutosEntre, abierto } = require('./aviso-siguiente');
 const { soltarParadasAbiertas } = require('../pedidos/reencolar');
 const { Logger } = require('../../utils/logger');
 const { mapaMetricas, fetchMetricas } = require('../repartidores/metricas');
@@ -2281,6 +2281,7 @@ async function perfil(deps = {}) {
       ? { id: jornada.id, estado: jornada.estado, fecha: jornada.fecha }
       : { estado: 'borrador', fecha },
     telefono_call_center: asignado || ciudad?.numero_soporte_cliente || ciudad?.telefono || null,
+    puede_omitir: Boolean(repartidor.puede_omitir),
     ciudad: ciudad
       ? {
         id: ciudad.id,
@@ -2334,6 +2335,15 @@ async function registrarUbicacion(deps = {}) {
       { lat_actual: punto.lat, lng_actual: punto.lng, ubicacion_at: at },
       { where: { id: deps.repartidorId } },
     );
+  }
+  try {
+    await avisarCerca({
+      ...deps,
+      getModels,
+      lineaDelCliente: lineaWhatsAppDelCliente,
+    }, punto);
+  } catch (error) {
+    log.warn('aviso de cercanía no salió', { message: error.message });
   }
   return { lat: punto.lat, lng: punto.lng, ubicacion_at: at.toISOString() };
 }
@@ -2447,6 +2457,9 @@ async function ubicacionPedido(deps = {}) {
     || puntoDe({ lat: deps.repartidor?.lat_actual, lng: deps.repartidor?.lng_actual });
   const pegadoAlGps = (p) => p && gps && Math.abs(p.lat - gps.lat) < 0.0007 && Math.abs(p.lng - gps.lng) < 0.0007;
   let punto = puntoDe(rutaPedido);
+  const { claveCalle } = require('../maps/controller');
+  const clave = claveCalle(rutaPedido.pedido?.direccion_entrega);
+  if (clave && rutaPedido.pedido?.pin_calle !== clave) punto = null;
   // shortcut: coords pegadas al GPS son del repartidor, no del domicilio
   if (pegadoAlGps(punto) || pinPrestado(rutaPedido.pedido, punto)) punto = null;
   if (!punto) {
@@ -2504,6 +2517,29 @@ async function logros(deps = {}) {
   }));
 }
 
+async function omitirParada(deps = {}) {
+  const repartidor = await loadRepartidor(deps);
+  if (!repartidor?.puede_omitir) fail(403, 'Call Center no habilitó omitir paradas');
+  const rutaPedido = await assertRutaDelRepartidor(deps);
+  if (rutaPedido.estado_entrega === 'entregado') fail(409, 'Esa entrega ya se cerró');
+  if (rutaPedido.estado_entrega === 'omitido') return { omitido: true };
+  if (typeof rutaPedido.update === 'function') await rutaPedido.update({ estado_entrega: 'omitido' });
+  rutaPedido.estado_entrega = 'omitido';
+  try {
+    await liberarSiguienteParada(deps);
+  } catch (error) {
+    if (error.status !== 409) throw error;
+  }
+  return { omitido: true };
+}
+
+async function retomarParada(deps = {}) {
+  const rutaPedido = await assertRutaDelRepartidor(deps);
+  if (rutaPedido.estado_entrega !== 'omitido') fail(409, 'Esa parada no está omitida');
+  if (typeof rutaPedido.update === 'function') await rutaPedido.update({ estado_entrega: 'pendiente' });
+  return { retomado: true };
+}
+
 async function calificarCliente(deps = {}) {
   const estrellas = Number(deps.estrellas);
   if (!Number.isInteger(estrellas) || estrellas < 1 || estrellas > 5) fail(422, 'Elige de 1 a 5');
@@ -2539,6 +2575,8 @@ module.exports = {
   entregar,
   calificarCliente,
   noEntregar,
+  omitirParada,
+  retomarParada,
   registrarCaja,
   crearSoporte,
   listarPedidos,

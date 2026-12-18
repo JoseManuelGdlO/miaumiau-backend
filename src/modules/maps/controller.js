@@ -107,6 +107,37 @@ function fold(value) {
     .toLowerCase();
 }
 
+const RUIDO_CALLE = new Set([
+  'calle', 'avenida', 'blvd', 'boulevard', 'privada', 'priv', 'andador', 'cerrada',
+  'calzada', 'prolongacion', 'prol', 'fraccionamiento', 'fracc', 'frac', 'colonia',
+  'nuevo', 'nueva', 'norte', 'sur', 'este', 'oeste', 'mexico', 'durango', 'numero',
+  'esquina', 'entre',
+]);
+
+function piezasDeDireccion(address) {
+  const limpio = fold(address).replace(/#/g, ' ').replace(/\bcp\b/g, ' ').replace(/\b\d{5}\b/g, ' ');
+  const numero = (limpio.match(/\b(\d{1,4})\b/) || [])[1] || '';
+  const calles = [...new Set(
+    limpio.replace(/\b\d+\b/g, ' ').split(/[^a-z]+/).filter((palabra) => palabra.length >= 4 && !RUIDO_CALLE.has(palabra)),
+  )];
+  return { numero, calles };
+}
+
+function claveCalle(address) {
+  const { numero, calles } = piezasDeDireccion(address);
+  if (!numero || !calles.length) return '';
+  return `${[...calles].sort().join('+')}|${numero}`;
+}
+
+function resultadoTraeCalle(formatted, piezas) {
+  const numero = piezas?.numero || '';
+  const calles = piezas?.calles || [];
+  if (!numero || !calles.length) return true;
+  const hay = fold(formatted);
+  if (!new RegExp(`\\b${numero}\\b`).test(hay)) return false;
+  return calles.some((calle) => hay.includes(calle));
+}
+
 function enElEstado(formatted, estado) {
   const needle = fold(estado).trim();
   if (!needle) return true;
@@ -259,26 +290,33 @@ async function resolverDireccion({ address, ciudad, colonia, codigo_postal, esta
   const ancla = bodegaDe({ ciudad, estado, bodega });
   const bounds = boundsDe(ancla);
   const extra = { codigo_postal, bounds };
+  const piezas = piezasDeDireccion(address);
+  const sirve = (punto) => Boolean(
+    punto
+    && cabeEnCiudad(punto.formatted_address, ciudad, estado)
+    && pinAceptable(punto, ancla)
+    && resultadoTraeCalle(punto.formatted_address, piezas),
+  );
   const cruda = String(address || '').trim();
   if (cruda) {
     const talCual = pinPrimero(await callGeocodeApi(cruda, apiKey, { bounds }, httpGet));
-    if (talCual && cabeEnCiudad(talCual.formatted_address, ciudad, estado) && pinAceptable(talCual, ancla)) {
-      return { ...talCual, aproximado: false };
-    }
+    if (sirve(talCual)) return { ...talCual, aproximado: false };
   }
   for (const query of consultasDeDireccion(address, { colonia, ciudad, estado, codigo_postal })) {
     const best = elegirMejor((await callGeocodeApi(query, apiKey, extra, httpGet)).results);
-    if (best && cabeEnCiudad(best.formatted_address, ciudad, estado) && pinAceptable(best, ancla)) {
-      return { ...best, aproximado: false };
-    }
+    if (sirve(best)) return { ...best, aproximado: false };
   }
-  const places = await callPlacesTextSearch(String(address || '').trim(), apiKey, ancla, httpGet);
+  const busqueda = piezas.calles.length && piezas.numero
+    ? [piezas.calles.join(' '), piezas.numero, colonia, ciudad, estado].filter(Boolean).join(', ')
+    : cruda;
+  const places = await callPlacesTextSearch(busqueda, apiKey, ancla, httpGet);
   const placePin = elegirMejor(places?.results);
   if (
     placePin
     && cabeEnCiudad(placePin.formatted_address, ciudad, estado)
     && esPinUtil({ ...placePin, aproximado: false })
     && (!ancla || kmHaversine(placePin, ancla) <= RADIO_KM)
+    && resultadoTraeCalle(placePin.formatted_address, piezas)
   ) {
     return {
       ...placePin,
@@ -560,5 +598,8 @@ module.exports.consultasDeDireccion = consultasDeDireccion;
 module.exports.elegirMejor = elegirMejor;
 module.exports.pinAceptable = pinAceptable;
 module.exports.kmHaversine = kmHaversine;
+module.exports.piezasDeDireccion = piezasDeDireccion;
+module.exports.claveCalle = claveCalle;
+module.exports.resultadoTraeCalle = resultadoTraeCalle;
 module.exports.AVISO_SIN_UBICAR = AVISO_SIN_UBICAR;
 

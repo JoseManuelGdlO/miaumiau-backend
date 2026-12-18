@@ -191,6 +191,10 @@ module.exports = (sequelize, DataTypes) => {
       allowNull: false,
       defaultValue: false,
     },
+    pin_calle: {
+      type: DataTypes.STRING(80),
+      allowNull: true,
+    },
     baja_logica: {
       type: DataTypes.BOOLEAN,
       defaultValue: false,

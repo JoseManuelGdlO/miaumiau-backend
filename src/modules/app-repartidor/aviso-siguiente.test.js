@@ -6,6 +6,8 @@ const {
   ETA_PLANTILLA,
   menuDeSiguiente,
   avisarSiguiente,
+  avisarCerca,
+  TEXTO_CERCA,
 } = require('./aviso-siguiente');
 
 test('pedido_siguiente lleva nombre y unos, no el código ni un ETA', () => {
@@ -31,18 +33,18 @@ test('minutosEntre lee la duración y no inventa si falta', async () => {
   expect(await minutosEntre({ lat: 1, lng: 1 }, { lat: 2, lng: 2 }, '', httpGet)).toBeNull();
 });
 
-test('el menú ofrece Ok listo y No puedo, en camino y código, sin minutos', () => {
-  const conMinutos = menuDeSiguiente('Ana', 8);
-  expect(conMinutos.body.text).toMatch(/en camino/);
-  expect(conMinutos.body.text).toMatch(/código de entrega/);
-  expect(conMinutos.body.text).not.toMatch(/\d+ min/);
-  expect(conMinutos.action.buttons.map((item) => item.reply.id)).toEqual(['ok_listo', 'no_puedo']);
-  expect(menuDeSiguiente('Ana', null).body.text).not.toMatch(/\d+ min/);
+test('el menú avisa que es el siguiente y ofrece disponible, no o reagendar', () => {
+  const menu = menuDeSiguiente('Ana', 8);
+  expect(menu.body.text).toMatch(/siguiente/);
+  expect(menu.body.text).toMatch(/atento/);
+  expect(menu.body.text).not.toMatch(/\d+ min/);
+  expect(menu.action.buttons.map((item) => item.reply.id)).toEqual(['disponible', 'no_disponible', 'reagendar']);
 });
 
-test('quiereReagendar reconoce que el cliente no puede recibir', () => {
-  expect(quiereReagendar('No puedo recibir hoy')).toBe(true);
+test('quiereReagendar solo reconoce mover el día', () => {
+  expect(quiereReagendar('No puedo recibir hoy')).toBe(false);
   expect(quiereReagendar('quiero reagendar')).toBe(true);
+  expect(quiereReagendar('otro dia')).toBe(true);
   expect(quiereReagendar('ya llegué')).toBe(false);
 });
 
@@ -85,4 +87,28 @@ test('si el interactivo falla sin ETA igual manda pedido_siguiente con unos', as
   expect(templates[0][2]).toBe('pedido_siguiente');
   expect(templates[0][3].components[0].parameters.map((item) => item.text)).toEqual(['Ana', 'unos']);
   expect(parada.aviso_siguiente_en).toBeInstanceOf(Date);
+});
+
+test('a 400 m avisa que el repartidor está cerca, una sola vez', async () => {
+  const enviados = [];
+  const parada = paradaAbierta({ lat: 24.02, lng: -104.65, aviso_cerca_en: null });
+  const deps = {
+    avisarCerca: true,
+    repartidorId: 1,
+    fecha: '2026-11-17',
+    getModels: () => ({ Ruta: { findAll: async () => [{ pedidos: [parada] }] } }),
+    sendWhatsAppMessage: async (...args) => {
+      enviados.push(args[1]);
+      return { success: true };
+    },
+  };
+  const lejos = await avisarCerca(deps, { lat: 24.05, lng: -104.7 });
+  expect(lejos).toEqual({ enviado: false });
+  const cerca = await avisarCerca(deps, { lat: 24.0201, lng: -104.6501 });
+  expect(cerca).toEqual({ enviado: true });
+  expect(enviados).toEqual([TEXTO_CERCA]);
+  expect(parada.aviso_cerca_en).toBeInstanceOf(Date);
+  const otra = await avisarCerca(deps, { lat: 24.0201, lng: -104.6501 });
+  expect(otra).toEqual({ enviado: false });
+  expect(enviados).toHaveLength(1);
 });

@@ -93,14 +93,17 @@ async function anotarIncidenciaReagendar(pedido, extras = {}, store = db.Notific
   if (!pedido?.id || typeof store?.create !== 'function') return null;
   const fecha = extras.fecha || null;
   const now = new Date();
-  const nombre = fecha ? 'Fecha propuesta' : 'Cliente no puede recibir';
-  const descripcion = fecha
+  const motivo = extras.motivo || (fecha ? 'propuesta' : 'no_puedo');
+  const nombre = motivo === 'disponible'
+    ? 'Cliente disponible'
+    : (fecha ? 'Fecha propuesta' : 'Cliente no puede recibir');
+  const descripcion = extras.nota || (fecha
     ? `${pedido.numero_pedido || pedido.id} propone ${fecha}`
-    : `${pedido.numero_pedido || pedido.id} no puede recibir`;
+    : `${pedido.numero_pedido || pedido.id} no puede recibir`);
   const datos = {
     tipo: 'soporte',
     estado_solicitud: 'abierta',
-    motivo: fecha ? 'propuesta' : 'no_puedo',
+    motivo,
     pedido_id: pedido.id,
     repartidor_id: pedido.repartidor_id || null,
     ...(fecha ? { fecha_propuesta: fecha } : {}),
@@ -145,8 +148,16 @@ async function atenderMensaje(message, phoneNumberId) {
   if (!telefono) return;
   const linea = phoneNumberId || LINEA;
   const fechaElegida = texto.startsWith('reagendar:') ? texto.slice('reagendar:'.length) : '';
-  if (texto === 'ok_listo') {
+  if (texto === 'ok_listo' || texto === 'disponible') {
+    const pedido = await pedidoAbierto(telefono);
+    if (pedido) await anotarIncidenciaReagendar(pedido, { motivo: 'disponible', nota: 'El cliente confirmó que puede recibir.' });
     await sendWhatsAppMessage(telefono, 'Perfecto. Te esperamos con el pedido.', linea);
+    return;
+  }
+  if (texto === 'no_puedo' || texto === 'no_disponible') {
+    const pedido = await pedidoAbierto(telefono);
+    if (pedido) await anotarIncidenciaReagendar(pedido, { motivo: 'no_puedo', nota: 'El cliente no puede recibir ahora.' });
+    await sendWhatsAppMessage(telefono, 'Avisamos a Call Center.', linea);
     return;
   }
   if (/^\d{4}-\d{2}-\d{2}$/.test(fechaElegida)) {
