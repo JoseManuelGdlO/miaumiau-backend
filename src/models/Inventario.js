@@ -126,6 +126,11 @@ module.exports = (sequelize, DataTypes) => {
       },
       comment: 'Cantidad mínima de compra del producto (null = sin restricción)'
     },
+    envio_bajo_minimo: {
+      type: DataTypes.DECIMAL(10, 2),
+      allowNull: true,
+      comment: 'Envío que se suma si el pedido trae menos unidades que la compra mínima'
+    },
     precio_distribuidor: {
       type: DataTypes.DECIMAL(12, 2),
       allowNull: true,

@@ -8,6 +8,7 @@ const { applyCityFilter } = require('../../utils/cityFilter');
 const { mapCityNameToId, validateAndGetCity } = require('../../utils/cityMapper');
 const { Logger } = require('../../utils/logger');
 const { cuentaDe } = require('./tipo-cuenta');
+const { ocultasDe } = require('../pedidos/direccion');
 
 const log = new Logger('Clientes');
 
@@ -362,6 +363,10 @@ class ClienteController {
             message: 'La ciudad especificada no existe'
           });
         }
+      }
+
+      if (updateData.direcciones_ocultas !== undefined) {
+        updateData.direcciones_ocultas = ocultasDe(updateData.direcciones_ocultas);
       }
 
       if (

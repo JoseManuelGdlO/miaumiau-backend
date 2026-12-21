@@ -19,6 +19,19 @@ test('un combo solo no aplica la compra mínima del SKU interno', async () => {
   expect(erroresStock).toEqual([]);
 });
 
+test('un SKU suelto bajo el mínimo cobra el envío configurado', async () => {
+  const { isValid, erroresStock, envio } = await calcularYValidarStock({
+    ...dbDeCombo(),
+    Inventario: { findByPk: async () => ({ ...sku, envio_bajo_minimo: 35 }) },
+  }, {
+    productos: [{ fkid_producto: 7, cantidad: 1 }],
+    paquetes: [],
+  });
+  expect(isValid).toBe(true);
+  expect(erroresStock).toEqual([]);
+  expect(envio).toBe(35);
+});
+
 test('el mismo SKU suelto sí exige compra mínima', async () => {
   const { isValid, erroresStock } = await calcularYValidarStock(dbDeCombo(), {
     productos: [{ fkid_producto: 7, cantidad: 1 }],

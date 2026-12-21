@@ -36,6 +36,18 @@ const geocodeValidation = [
   handleValidationErrors
 ];
 
+const sugerenciasValidation = [
+  body('q')
+    .trim()
+    .isLength({ min: 3, max: 120 })
+    .withMessage('Escribe al menos 3 letras'),
+  body('tipo')
+    .optional()
+    .isIn(['calle', 'colonia', 'direccion'])
+    .withMessage('Tipo de sugerencia inválido'),
+  handleValidationErrors
+];
+
 const distanceMatrixValidation = [
   body('origins')
     .isArray({ min: 1, max: 25 })
@@ -82,6 +94,12 @@ router.post('/geocode',
   authenticateToken,
   geocodeValidation,
   mapsController.geocodeAddress
+);
+
+router.post('/sugerencias',
+  authenticateToken,
+  sugerenciasValidation,
+  mapsController.sugerirDireccion
 );
 
 router.post('/geocode-multiple',

@@ -249,7 +249,8 @@ class InventarioController {
         umbral_mayoreo,
         descuento_proveedor_pct,
         fkid_proveedor,
-        compra_minima
+        compra_minima,
+        envio_bajo_minimo
       } = req.body;
 
       // Verificar si el SKU ya existe
@@ -320,8 +321,12 @@ class InventarioController {
 
       if (compra_minima !== undefined && compra_minima !== null && compra_minima !== '') {
         createData.compra_minima = parseInt(compra_minima, 10);
+        createData.envio_bajo_minimo = envio_bajo_minimo === undefined || envio_bajo_minimo === null || envio_bajo_minimo === ''
+          ? null
+          : Number(envio_bajo_minimo);
       } else {
         createData.compra_minima = null;
+        createData.envio_bajo_minimo = null;
       }
 
       const inventario = await Inventario.create(createData);
@@ -443,11 +448,14 @@ class InventarioController {
         }
       }
 
-      ['precio_distribuidor', 'umbral_mayoreo', 'descuento_proveedor_pct', 'compra_minima'].forEach((key) => {
+      ['precio_distribuidor', 'umbral_mayoreo', 'descuento_proveedor_pct', 'compra_minima', 'envio_bajo_minimo'].forEach((key) => {
         if (Object.prototype.hasOwnProperty.call(updateData, key) && updateData[key] === '') {
           updateData[key] = null;
         }
       });
+      if (Object.prototype.hasOwnProperty.call(updateData, 'compra_minima') && updateData.compra_minima == null) {
+        updateData.envio_bajo_minimo = null;
+      }
 
       await inventario.update(updateData);
 

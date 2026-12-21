@@ -54,6 +54,10 @@ module.exports = (sequelize, DataTypes) => {
         len: [0, 500]
       }
     },
+    direcciones_ocultas: {
+      type: DataTypes.JSON,
+      allowNull: true,
+    },
     lat: {
       type: DataTypes.DECIMAL(10, 8),
       allowNull: true,

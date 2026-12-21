@@ -59,8 +59,19 @@ async function productosDePaquetes(db, paquetesArray, erroresStock = []) {
   return productosPorPaquete;
 }
 
+function adicionalesDe(raw) {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .map((item) => ({
+      concepto: String(item?.concepto || '').trim().slice(0, 80),
+      costo: Math.round(Number(item?.costo) * 100) / 100,
+    }))
+    .filter((item) => item.concepto && item.costo > 0);
+}
+
 async function calcularYValidarStock(db, { productos = [], paquetes = [] } = {}) {
   const erroresStock = [];
+  let envio = 0;
 
   const productosAProcesar = Array.isArray(productos)
     ? productos
@@ -108,11 +119,15 @@ async function calcularYValidarStock(db, { productos = [], paquetes = [] } = {})
     }
 
     const compraMinima = productoInventario.compra_minima;
+    const envioConfigurado = Number(productoInventario.envio_bajo_minimo) || 0;
     if (compraMinima != null && compraMinima >= 1 && esProductoUnicoEnCarrito(producto.fkid_producto)) {
       if (cantidadRequerida < compraMinima) {
-        erroresStock.push(
-          `Compra mínima no cumplida para ${productoInventario.nombre} (SKU: ${productoInventario.sku}). Mínimo: ${compraMinima}, solicitado: ${cantidadRequerida}`
-        );
+        if (envioConfigurado > 0) envio = envioConfigurado;
+        else {
+          erroresStock.push(
+            `Compra mínima no cumplida para ${productoInventario.nombre} (SKU: ${productoInventario.sku}). Mínimo: ${compraMinima}, solicitado: ${cantidadRequerida}`
+          );
+        }
       }
     }
   }
@@ -139,7 +154,8 @@ async function calcularYValidarStock(db, { productos = [], paquetes = [] } = {})
   return {
     isValid: erroresStock.length === 0,
     erroresStock,
+    envio,
   };
 }
 
-module.exports = { lineaPaquete, lineaConDescuento, calcularYValidarStock };
+module.exports = { lineaPaquete, lineaConDescuento, calcularYValidarStock, adicionalesDe };
