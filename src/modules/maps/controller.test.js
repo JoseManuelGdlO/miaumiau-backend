@@ -1,4 +1,4 @@
-const { direccionDeRespaldo, enElEstado, centroDeCiudad, isStreetFound, esDomicilio, esPinUtil } = require('./controller');
+const { direccionDeRespaldo, enElEstado, centroDeCiudad, isStreetFound, esDomicilio, esPinUtil, sugerenciasDeResultados } = require('./controller');
 
 test('una ciudad de prueba se busca como lugar de México', () => {
   expect(direccionDeRespaldo('Durango')).toBe('Durango, México');
@@ -53,4 +53,33 @@ test('el centro de ciudad no cuenta como domicilio', () => {
     formatted_address: 'Durango, México',
     types: ['locality', 'political'],
   })).toBe(false);
+});
+
+test('sugerencias de calle sacan ruta y tiran otra ciudad', () => {
+  const rows = sugerenciasDeResultados([
+    {
+      types: ['route'],
+      formatted_address: 'Cobalto, Cd Industrial, Durango, Dgo., México',
+      geometry: { location: { lat: 24.06, lng: -104.60 }, location_type: 'GEOMETRIC_CENTER' },
+      address_components: [
+        { types: ['route'], long_name: 'Cobalto' },
+        { types: ['neighborhood'], long_name: 'Ciudad Industrial' },
+        { types: ['sublocality_level_1'], long_name: 'Zona Industrial' },
+      ],
+    },
+    {
+      types: ['route'],
+      formatted_address: 'Cobalto, Gómez Palacio, Dgo., México',
+      geometry: { location: { lat: 25.56, lng: -103.49 }, location_type: 'GEOMETRIC_CENTER' },
+      address_components: [{ types: ['route'], long_name: 'Cobalto' }],
+    },
+    {
+      types: ['locality', 'political'],
+      formatted_address: 'Durango, México',
+      geometry: { location: { lat: 24.02, lng: -104.65 }, location_type: 'APPROXIMATE' },
+    },
+  ], { ciudad: 'Durango', estado: 'Durango', tipo: 'calle' });
+  expect(rows).toHaveLength(1);
+  expect(rows[0].calle).toBe('Cobalto');
+  expect(rows[0].colonia).toBe('Ciudad Industrial');
 });

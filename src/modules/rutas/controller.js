@@ -646,14 +646,26 @@ class RutaController {
                     include: ['ciudad']
                   },
                   {
-                    model: Inventario,
+                    model: ProductoPedido,
                     as: 'productos',
-                    include: [
-                      {
-                        model: CategoriaProducto,
-                        as: 'categoria'
-                      }
-                    ]
+                    required: false,
+                    include: [{
+                      model: Inventario,
+                      as: 'producto',
+                      attributes: ['id', 'nombre', 'descripcion'],
+                      required: false,
+                    }],
+                  },
+                  {
+                    model: PaquetePedido,
+                    as: 'paquetes',
+                    required: false,
+                    include: [{
+                      model: Paquete,
+                      as: 'paquete',
+                      attributes: ['id', 'nombre', 'descripcion'],
+                      required: false,
+                    }],
                   },
                   {
                     model: CobroEntrega,

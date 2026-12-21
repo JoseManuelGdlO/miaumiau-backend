@@ -39,6 +39,10 @@ module.exports = (sequelize, DataTypes) => {
         notEmpty: true
       }
     },
+    direccion_partes: {
+      type: DataTypes.JSON,
+      allowNull: true,
+    },
     fkid_ciudad: {
       type: DataTypes.INTEGER,
       allowNull: false,
@@ -123,6 +127,15 @@ module.exports = (sequelize, DataTypes) => {
       validate: {
         min: 0
       }
+    },
+    envio: {
+      type: DataTypes.DECIMAL(10, 2),
+      allowNull: false,
+      defaultValue: 0.00,
+    },
+    adicionales: {
+      type: DataTypes.JSON,
+      allowNull: true,
     },
     metodo_pago: {
       type: DataTypes.ENUM('efectivo', 'tarjeta', 'transferencia', 'pago_movil', 'mixto'),
@@ -278,7 +291,10 @@ module.exports = (sequelize, DataTypes) => {
   };
 
   Pedido.prototype.calcularTotal = function() {
-    this.total = parseFloat(this.subtotal) + parseFloat(this.impuestos) - parseFloat(this.descuento);
+    const extras = Array.isArray(this.adicionales)
+      ? this.adicionales.reduce((sum, item) => sum + (Number(item.costo) || 0), 0)
+      : 0;
+    this.total = parseFloat(this.subtotal) + parseFloat(this.impuestos) - parseFloat(this.descuento) + (parseFloat(this.envio) || 0) + extras;
     return this.save();
   };
 

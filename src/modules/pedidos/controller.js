@@ -8,7 +8,8 @@ const { parseFechaEntregaEstimada } = require('../../utils/date');
 const { dayKey } = require('../app-repartidor/domain');
 const { horarioDeEntrega } = require('./horario');
 const { ensureDeliveryCode } = require('../app-repartidor/assignCode');
-const { calcularYValidarStock, lineaPaquete, lineaConDescuento } = require('./stock');
+const { calcularYValidarStock, lineaPaquete, lineaConDescuento, adicionalesDe } = require('./stock');
+const { partesDe, componerDireccion } = require('./direccion');
 const { montoDescuento, basePromo, aplicaACliente } = require('../promotions/descuento');
 const { precioLista } = require('../inventarios/precio');
 const { Logger } = require('../../utils/logger');
@@ -308,7 +309,7 @@ class PedidoController {
               {
                 model: Inventario,
                 as: 'producto',
-                attributes: ['id', 'nombre', 'sku', 'descripcion'],
+                attributes: ['id', 'nombre', 'sku', 'descripcion', 'compra_minima', 'envio_bajo_minimo'],
                 required: false
               }
             ],
@@ -379,7 +380,7 @@ class PedidoController {
               {
                 model: Inventario,
                 as: 'producto',
-                attributes: ['id', 'nombre', 'sku', 'descripcion'],
+                attributes: ['id', 'nombre', 'sku', 'descripcion', 'compra_minima', 'envio_bajo_minimo'],
                 required: false
               }
             ],
@@ -721,11 +722,14 @@ class PedidoController {
       }
 
       const pinPedido = pinDeBody(req.body);
+      const partesPedido = partesDe(req.body.direccion_partes);
+      const direccionPedido = partesPedido ? componerDireccion(direccion_entrega, partesPedido) : direccion_entrega;
       const pedido = await Pedido.create({
         fkid_cliente: clienteId,
         telefono_referencia: telefono_referencia || null,
         email_referencia: email_referencia || null,
-        direccion_entrega,
+        direccion_entrega: direccionPedido,
+        direccion_partes: partesPedido,
         fkid_ciudad: ciudadIdFinal,
         numero_pedido: numeroPedido,
         estado: 'pendiente', // Estado inicial siempre pendiente
@@ -875,7 +879,7 @@ class PedidoController {
 
       // Validar stock y compra mínima usando el helper compartido (excluye productos regalo sin fkid_producto)
       const productosParaValidar = productosAProcesar.filter(p => p.fkid_producto != null);
-      const { isValid, erroresStock } = await calcularYValidarStock(stockDb, {
+      const { isValid, erroresStock, envio } = await calcularYValidarStock(stockDb, {
         productos: productosParaValidar,
         paquetes
       });
@@ -936,6 +940,8 @@ class PedidoController {
         }
       }
 
+      pedido.envio = envio || 0;
+      pedido.adicionales = adicionalesDe(req.body.adicionales);
       // Actualizar subtotal del pedido
       await pedido.actualizarSubtotal(subtotal);
       await aplicarPromoGuardada(pedido, lineasPromo, subtotal);
@@ -1150,6 +1156,25 @@ class PedidoController {
         rest.fecha_entrega_estimada = parseFechaEntregaEstimada(rest.fecha_entrega_estimada);
       }
       Object.assign(rest, pinDeBody(updateData));
+      if (updateData.direccion_partes !== undefined) {
+        rest.direccion_partes = partesDe(updateData.direccion_partes);
+        if (rest.direccion_partes) {
+          rest.direccion_entrega = componerDireccion(rest.direccion_entrega || pedido.direccion_entrega, rest.direccion_partes);
+        }
+      }
+      if (updateData.adicionales !== undefined) rest.adicionales = adicionalesDe(updateData.adicionales);
+      let envioPedido = null;
+      if (updateData.productos || updateData.paquetes) {
+        const stock = await calcularYValidarStock(stockDb, {
+          productos: updateData.productos || [],
+          paquetes: updateData.paquetes || [],
+        });
+        if (!stock.isValid) {
+          return res.status(400).json({ success: false, message: 'No se puede actualizar el pedido', errors: stock.erroresStock });
+        }
+        envioPedido = stock.envio || 0;
+        rest.envio = envioPedido;
+      }
 
       await pedido.update(rest);
 
@@ -1248,6 +1273,9 @@ class PedidoController {
         attributes: ['fkid_producto', 'cantidad', 'precio_total'],
       });
       await pedido.reload();
+      if (envioPedido != null) pedido.envio = envioPedido;
+      if (updateData.adicionales !== undefined) pedido.adicionales = adicionalesDe(updateData.adicionales);
+      await pedido.calcularTotal();
       await aplicarPromoGuardada(pedido, lineasPromo, Number(pedido.subtotal) || 0);
 
       // Obtener el pedido actualizado con sus relaciones

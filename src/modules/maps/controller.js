@@ -238,6 +238,54 @@ function consultasDeDireccion(address, { colonia, ciudad, estado, codigo_postal 
   return [...new Set(queries.filter(Boolean))];
 }
 
+function partesDeComponentes(components) {
+  const de = (tipo) => components?.find((c) => (c.types || []).includes(tipo))?.long_name || '';
+  return {
+    calle: de('route'),
+    numero: de('street_number'),
+    colonia: de('neighborhood') || de('sublocality_level_1') || de('sublocality') || de('administrative_area_level_3'),
+    codigo_postal: de('postal_code'),
+  };
+}
+
+const TIPOS_CALLE = new Set(['route', 'street_address', 'premise']);
+const TIPOS_COLONIA = new Set(['neighborhood', 'sublocality', 'sublocality_level_1']);
+
+function sugerenciasDeResultados(results, { ciudad, estado, tipo } = {}) {
+  const vistas = new Set();
+  const out = [];
+  for (const result of results || []) {
+    if (ciudad && !fold(result.formatted_address).includes(fold(ciudad))) continue;
+    if (!cabeEnCiudad(result.formatted_address, ciudad, estado)) continue;
+    if (esSoloCiudad(result.formatted_address)) continue;
+    const types = result.types || [];
+    if (tipo === 'colonia' && !types.some((t) => TIPOS_COLONIA.has(t))) continue;
+    if (tipo === 'calle' && !types.some((t) => TIPOS_CALLE.has(t))) continue;
+    const partes = partesDeComponentes(result.address_components);
+    const texto = tipo === 'colonia'
+      ? (partes.colonia || result.formatted_address)
+      : tipo === 'calle'
+        ? ([partes.calle, partes.numero].filter(Boolean).join(' ') || result.formatted_address)
+        : result.formatted_address;
+    const clave = fold(texto);
+    if (!clave || vistas.has(clave)) continue;
+    vistas.add(clave);
+    const lat = Number(result.geometry?.location?.lat);
+    const lng = Number(result.geometry?.location?.lng);
+    out.push({
+      texto,
+      formatted_address: result.formatted_address,
+      ...partes,
+      lat: Number.isFinite(lat) ? lat : null,
+      lng: Number.isFinite(lng) ? lng : null,
+      place_id: result.place_id || null,
+      geocode_precision: result.geometry?.location_type || null,
+    });
+    if (out.length >= 5) break;
+  }
+  return out;
+}
+
 function pinDeResultado(result) {
   const lat = Number(result?.geometry?.location?.lat);
   const lng = Number(result?.geometry?.location?.lng);
@@ -396,6 +444,34 @@ class MapsController {
       });
     } catch (error) {
       log.error('Error geocodificando dirección', { message: error.message, stack: error.stack });
+      next(error);
+    }
+  }
+
+  async sugerirDireccion(req, res, next) {
+    try {
+      const q = String(req.body.q || '').trim();
+      const { ciudad, estado, tipo } = req.body;
+      if (q.length < 3) {
+        return res.status(400).json({ success: false, message: 'Escribe al menos 3 letras' });
+      }
+      if (await mapsApagada()) {
+        return res.status(503).json({ success: false, message: 'Google Maps está apagado' });
+      }
+      const apiKey = process.env.GOOGLE_MAPS_API_KEY;
+      if (!apiKey) {
+        return res.status(500).json({ success: false, message: 'Google Maps API Key no configurada en el servidor' });
+      }
+      const query = [q, ciudad, estado, 'México'].filter(Boolean).join(', ');
+      let data = await callGeocodeApi(query, apiKey);
+      let rows = sugerenciasDeResultados(data?.status === 'OK' ? data.results : [], { ciudad, estado, tipo });
+      if (tipo === 'colonia' && !rows.length) {
+        data = await callGeocodeApi(['Colonia', q, ciudad, estado, 'México'].filter(Boolean).join(', '), apiKey);
+        rows = sugerenciasDeResultados(data?.status === 'OK' ? data.results : [], { ciudad, estado, tipo });
+      }
+      return res.json({ success: true, data: rows });
+    } catch (error) {
+      log.error('Error sugiriendo dirección', { message: error.message, stack: error.stack });
       next(error);
     }
   }
@@ -601,5 +677,7 @@ module.exports.kmHaversine = kmHaversine;
 module.exports.piezasDeDireccion = piezasDeDireccion;
 module.exports.claveCalle = claveCalle;
 module.exports.resultadoTraeCalle = resultadoTraeCalle;
+module.exports.sugerenciasDeResultados = sugerenciasDeResultados;
+module.exports.partesDeComponentes = partesDeComponentes;
 module.exports.AVISO_SIN_UBICAR = AVISO_SIN_UBICAR;
 
