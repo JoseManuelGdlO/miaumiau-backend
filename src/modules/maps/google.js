@@ -41,6 +41,31 @@ function decodePolyline(encoded) {
   return points;
 }
 
+function encodeSigned(num) {
+  let value = num < 0 ? ~(num << 1) : (num << 1);
+  let out = '';
+  while (value >= 0x20) {
+    out += String.fromCharCode((0x20 | (value & 0x1f)) + 63);
+    value >>= 5;
+  }
+  return out + String.fromCharCode(value + 63);
+}
+
+function encodePolyline(puntos) {
+  let lastLat = 0;
+  let lastLng = 0;
+  let encoded = '';
+  for (const punto of puntos || []) {
+    const lat = Math.round(Number(punto.lat) * 1e5);
+    const lng = Math.round(Number(punto.lng) * 1e5);
+    encoded += encodeSigned(lat - lastLat);
+    encoded += encodeSigned(lng - lastLng);
+    lastLat = lat;
+    lastLng = lng;
+  }
+  return encoded;
+}
+
 function hashParadas(paradas) {
   const raw = (paradas || [])
     .map((parada) => `${parada.orden}:${Number(parada.lat).toFixed(6)},${Number(parada.lng).toFixed(6)}`)
@@ -107,6 +132,9 @@ async function obtenerGeometriaRuta({ origen, destino, waypoints, optimize }, ap
     key: apiKey,
   };
   const vias = (waypoints || []).map(puntoDe).filter(Boolean);
+  if (!optimize && vias.length > 25) {
+    return geometriaPorTramos([from, ...vias, to], apiKey, httpGet, deps);
+  }
   if (vias.length) {
     const parts = vias.map((punto) => `${punto.lat},${punto.lng}`);
     if (optimize) parts.unshift('optimize:true');
@@ -124,6 +152,38 @@ async function obtenerGeometriaRuta({ origen, destino, waypoints, optimize }, ap
   const minutos = legs.reduce((suma, leg) => suma + leg.minutos, 0);
   const waypoint_order = Array.isArray(route.waypoint_order) ? route.waypoint_order : [];
   return { encoded, puntos: decodePolyline(encoded), km, minutos, legs, waypoint_order };
+}
+
+async function geometriaPorTramos(paradas, apiKey, httpGet, deps = {}) {
+  const puntos = [];
+  const legs = [];
+  let km = 0;
+  let minutos = 0;
+  for (let i = 0; i < paradas.length - 1;) {
+    const slice = paradas.slice(i, Math.min(i + 27, paradas.length));
+    const geo = await obtenerGeometriaRuta({
+      origen: slice[0],
+      destino: slice[slice.length - 1],
+      waypoints: slice.slice(1, -1),
+      optimize: false,
+    }, apiKey, httpGet, deps);
+    if (!geo) return null;
+    km += geo.km;
+    minutos += geo.minutos;
+    legs.push(...(geo.legs || []));
+    if (puntos.length) puntos.push(...geo.puntos.slice(1));
+    else puntos.push(...geo.puntos);
+    i += 26;
+  }
+  if (puntos.length < 2) return null;
+  return {
+    encoded: encodePolyline(puntos),
+    puntos,
+    km: Math.round(km * 100) / 100,
+    minutos,
+    legs,
+    waypoint_order: [],
+  };
 }
 
 async function tourPorTiempo({ origen, paradas, regresaBodega }, apiKey, httpGet, deps = {}) {
@@ -542,6 +602,7 @@ async function construirTrazado(ruta, deps = {}) {
 
 module.exports = {
   decodePolyline,
+  encodePolyline,
   hashParadas,
   gpsDe,
   puntoDe,

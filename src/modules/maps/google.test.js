@@ -1,5 +1,6 @@
 const {
   decodePolyline,
+  encodePolyline,
   hashParadas,
   gpsDe,
   construirTrazado,
@@ -20,6 +21,11 @@ test('decodePolyline lee el encoded de Google', () => {
   expect(puntos[0].lat).toBeCloseTo(38.5, 3);
   expect(puntos[0].lng).toBeCloseTo(-120.2, 3);
   expect(puntos[2].lat).toBeCloseTo(43.252, 3);
+});
+
+test('encodePolyline redondea el mismo trazo de Google', () => {
+  const puntos = decodePolyline(GOOGLE_LINE);
+  expect(decodePolyline(encodePolyline(puntos))).toEqual(puntos);
 });
 
 test('hashParadas cambia si se mueve una parada', () => {
@@ -421,6 +427,26 @@ test('sin regresa_bodega el destino de Directions es la última parada', async (
   expect(params.origin).toBe('24.01,-104.65');
   expect(params.destination).toBe('24.03,-104.67');
   expect(params.waypoints).toBe('24.02,-104.66');
+});
+
+test('asegurarPolyline parte Directions si hay más de 25 waypoints', async () => {
+  const httpGet = jest.fn(async () => ({
+    data: {
+      status: 'OK',
+      routes: [{ overview_polyline: { points: GOOGLE_LINE }, legs: [{ distance: { value: 1200 }, duration: { value: 180 } }] }],
+    },
+  }));
+  const paradas = Array.from({ length: 28 }, (_, i) => ({
+    orden: i + 1,
+    lat: 24.02 + i * 0.001,
+    lng: -104.66 - i * 0.001,
+  }));
+  const ruta = { polyline_encoded: '', polyline_hash: null, update: jest.fn(async (patch) => Object.assign(ruta, patch)) };
+  const geo = await asegurarPolyline(ruta, paradas, 'k', httpGet, { mapsApagada: false });
+  expect(httpGet.mock.calls.length).toBeGreaterThan(1);
+  expect(geo.encoded).toBeTruthy();
+  expect(geo.puntos.length).toBeGreaterThan(2);
+  expect(ruta.polyline_encoded).toBe(geo.encoded);
 });
 
 test('geocodePedido y asegurarPolyline no llaman HTTP si Maps está apagado', async () => {
