@@ -480,6 +480,7 @@ const downloadAndSaveConversationImage = async (mediaId, mimeTypeHint = null) =>
 };
 
 module.exports = {
+  sendWhatsAppPayload,
   sendWhatsAppMessage,
   sendWhatsAppTemplate,
   sendWhatsAppInteractive,

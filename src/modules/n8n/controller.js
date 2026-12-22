@@ -19,7 +19,10 @@ const {
   buildOutsideHoursMessage,
 } = require('../../services/cityBusinessHoursService');
 const { sendBotTextMessage } = require('../../services/botWhatsAppService');
-const { downloadAndSaveConversationImage } = require('../../utils/whatsapp');
+const {
+  downloadAndSaveConversationImage,
+  sendWhatsAppPayload,
+} = require('../../utils/whatsapp');
 const { deleteConversationImage } = require('../../utils/uploadImages');
 const { Logger } = require('../../utils/logger');
 
@@ -315,6 +318,38 @@ class N8nController {
       if (savedFilename) {
         deleteConversationImage(savedFilename);
       }
+      next(error);
+    }
+  }
+
+  async enviarWhatsApp(req, res, next) {
+    try {
+      const { phone_number_id: phoneNumberId, payload } = req.body;
+      const recipient = payload?.to || payload?.message_id || 'status';
+      const result = await sendWhatsAppPayload(
+        recipient,
+        String(phoneNumberId).trim(),
+        payload,
+        'Envío WhatsApp desde n8n'
+      );
+
+      if (!result.success) {
+        const status = result.status && result.status >= 400 ? result.status : 502;
+        return res.status(status).json({
+          success: false,
+          error: result.error || 'Error al enviar mensaje por WhatsApp',
+          errors: result.errors || null,
+          data: result.parsedData || result.data || null,
+        });
+      }
+
+      return res.status(200).json({
+        success: true,
+        message_id: result.messageId || null,
+        messages: result.parsedData?.messages || [],
+        data: result.parsedData || null,
+      });
+    } catch (error) {
       next(error);
     }
   }

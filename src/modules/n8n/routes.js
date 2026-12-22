@@ -106,12 +106,35 @@ router.post(
   n8nController.crearAlertaModificacionPedido
 );
 
+const validateWhatsAppSend = [
+  body('phone_number_id')
+    .trim()
+    .notEmpty()
+    .withMessage('phone_number_id es obligatorio')
+    .isLength({ max: 64 })
+    .withMessage('phone_number_id no puede exceder 64 caracteres'),
+
+  body('payload')
+    .isObject()
+    .withMessage('payload debe ser un objeto JSON válido de Meta Cloud API'),
+
+  handleValidationErrors,
+];
+
 router.post(
   '/whatsapp-imagen',
   authenticateToken,
   requireSuperAdminOrPermission('ver_conversaciones_chat'),
   validateWhatsAppImagen,
   n8nController.recibirImagenWhatsApp
+);
+
+router.post(
+  '/whatsapp/send',
+  authenticateToken,
+  requireSuperAdminOrPermission('ver_conversaciones_chat'),
+  validateWhatsAppSend,
+  n8nController.enviarWhatsApp
 );
 
 module.exports = router;
