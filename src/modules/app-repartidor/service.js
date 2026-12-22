@@ -2049,6 +2049,8 @@ async function soltarSiguiente(deps) {
 
 async function liberarSiguienteParada(deps = {}) {
   const paradas = await paradasAbiertas(deps);
+  // Si la primera abierta ya está liberada, esa sigue en curso: no adelantar otra.
+  if (paradas[0]?.liberado_en) fail(409, 'No hay una parada pendiente de liberar');
   const siguiente = paradas.find((parada) => !parada.liberado_en);
   if (!siguiente) fail(409, 'No hay una parada pendiente de liberar');
   const anteriores = paradas.filter((parada) => Number(parada.orden_entrega) < Number(siguiente.orden_entrega));
@@ -2526,12 +2528,16 @@ async function omitirParada(deps = {}) {
   const rutaPedido = await assertRutaDelRepartidor(deps);
   if (rutaPedido.estado_entrega === 'entregado') fail(409, 'Esa entrega ya se cerró');
   if (rutaPedido.estado_entrega === 'omitido') return { omitido: true };
+  const abiertas = await paradasAbiertas(deps);
+  const eraActual = abiertas[0] != null && Number(abiertas[0].id) === Number(rutaPedido.id);
   if (typeof rutaPedido.update === 'function') await rutaPedido.update({ estado_entrega: 'omitido' });
   rutaPedido.estado_entrega = 'omitido';
-  try {
-    await liberarSiguienteParada(deps);
-  } catch (error) {
-    if (error.status !== 409) throw error;
+  if (eraActual) {
+    try {
+      await liberarSiguienteParada(deps);
+    } catch (error) {
+      if (error.status !== 409) throw error;
+    }
   }
   return { omitido: true };
 }
