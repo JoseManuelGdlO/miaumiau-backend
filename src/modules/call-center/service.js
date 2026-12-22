@@ -854,6 +854,42 @@ async function pedidosDeLaCarga(deps, jornada) {
   return pedidosDeRutas(rutas);
 }
 
+async function pegarChats(db, pedidos) {
+  if (typeof db.Conversacion?.findAll !== 'function' || !pedidos.length) {
+    return pedidos.map((pedido) => ({ ...pedido, conversacion_id: pedido.conversacion_id || null }));
+  }
+  const clienteIds = [...new Set(pedidos.map((pedido) => Number(pedido.cliente_id)).filter((id) => id > 0))];
+  if (!clienteIds.length) return pedidos.map((pedido) => ({ ...pedido, conversacion_id: null }));
+  let chats = [];
+  try {
+    chats = await db.Conversacion.findAll({
+      where: { id_cliente: { [Op.in]: clienteIds } },
+      attributes: ['id', 'id_cliente'],
+      order: [['id', 'DESC']],
+    });
+  } catch {
+    return pedidos.map((pedido) => ({ ...pedido, conversacion_id: null }));
+  }
+  const porCliente = new Map();
+  for (const chat of chats) {
+    const clienteId = Number(chat.id_cliente);
+    if (!porCliente.has(clienteId)) porCliente.set(clienteId, chat.id);
+  }
+  return pedidos.map((pedido) => ({
+    ...pedido,
+    conversacion_id: porCliente.get(Number(pedido.cliente_id)) || null,
+  }));
+}
+
+async function permitirOmitir(deps = {}) {
+  const db = getModels(deps);
+  const repartidor = await db.Repartidor.findByPk(deps.repartidorId);
+  if (!repartidor) fail(404, 'Repartidor no encontrado');
+  const puede = Boolean(deps.puede_omitir);
+  if (typeof repartidor.update === 'function') await repartidor.update({ puede_omitir: puede });
+  return { id: repartidor.id, puede_omitir: puede };
+}
+
 async function listarPedidos(deps = {}) {
   const db = getModels(deps);
   const fecha = deps.fecha || await fechaDeHoy(deps);
@@ -893,7 +929,7 @@ async function listarPedidos(deps = {}) {
     ],
     order: [['orden_entrega', 'ASC']],
   });
-  const mapped = rows.map((row) => toPedidoDia({ pedido: row.pedido, rutaPedido: row, ruta: row.ruta }));
+  const mapped = await pegarChats(db, rows.map((row) => toPedidoDia({ pedido: row.pedido, rutaPedido: row, ruta: row.ruta })));
   if (deps.repartidorId || typeof db.Pedido?.findAll !== 'function') return mapped;
   const sueltos = await db.Pedido.findAll({
     where: {
@@ -1678,6 +1714,7 @@ module.exports = {
   detalleSolicitud,
   listarPedidos,
   listarRepartidores,
+  permitirOmitir,
   fechaDeHoy,
   liberarCierre,
   cierreDirecto,

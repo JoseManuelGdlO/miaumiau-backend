@@ -32,6 +32,8 @@ router.get('/pedidos/:id', controller.pedido);
 router.post('/pedidos/:id/llegada', controller.llegada);
 router.post('/pedidos/:id/solicitar-llamada', controller.solicitarLlamada);
 router.post('/pedidos/:id/no-entregado', controller.noEntregar);
+router.post('/pedidos/:id/omitir', controller.omitir);
+router.post('/pedidos/:id/retomar', controller.retomar);
 router.post('/pedidos/:id/codigo', controller.codigo);
 router.put('/pedidos/:id/productos', controller.productos);
 router.post('/pedidos/:id/calificar', controller.calificar);

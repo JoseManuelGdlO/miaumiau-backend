@@ -118,6 +118,33 @@ test('geocodePedido no pega API si el cliente ya tiene coords', async () => {
   expect(resolverDireccion).not.toHaveBeenCalled();
 });
 
+test('geocodePedido vuelve a pedir el pin si no trae la calle', async () => {
+  const update = jest.fn(async (patch) => Object.assign(pedido, patch));
+  const pedido = {
+    direccion_entrega: 'Calle eucalipto #247 fraccionamiento nuevo Durango III Cp 34162',
+    lat: 24.018674,
+    lng: -104.702359,
+    geocode_precision: 'ROOFTOP',
+    coordenadas_verificadas: true,
+    update,
+  };
+  const resolverDireccion = jest.fn(async () => ({
+    lat: 24.027,
+    lng: -104.655,
+    place_id: 'eucalipto',
+    geocode_precision: 'ROOFTOP',
+  }));
+  const punto = await geocodePedido(pedido, {
+    mapsApagada: false,
+    apiKey: 'k',
+    resolver: { resolverDireccion },
+    Pedido: { findOne: jest.fn() },
+  });
+  expect(resolverDireccion).toHaveBeenCalled();
+  expect(punto).toEqual({ lat: 24.027, lng: -104.655 });
+  expect(pedido.pin_calle).toMatch(/eucalipto/);
+});
+
 test('geocodePedido usa ROOFTOP del pedido y no llama API', async () => {
   const resolverDireccion = jest.fn();
   const punto = await geocodePedido({

@@ -287,6 +287,11 @@ module.exports = (sequelize, DataTypes) => {
       allowNull: false,
       defaultValue: false
     },
+    puede_omitir: {
+      type: DataTypes.BOOLEAN,
+      allowNull: false,
+      defaultValue: false,
+    },
     lat_actual: {
       type: DataTypes.DECIMAL(10, 8),
       allowNull: true,

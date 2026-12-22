@@ -3,7 +3,7 @@ const { Logger } = require('../../utils/logger');
 const { dayKey } = require('./domain');
 const { phoneOf } = require('../call-center/domain');
 const { formatPhoneForWhatsApp } = require('../../services/whatsappWindowService');
-const { sendWhatsAppTemplate, sendWhatsAppInteractive, WHATSAPP_TEMPLATE_LANGUAGE } = require('../../utils/whatsapp');
+const { sendWhatsAppTemplate, sendWhatsAppInteractive, sendWhatsAppMessage, WHATSAPP_TEMPLATE_LANGUAGE } = require('../../utils/whatsapp');
 
 const log = new Logger('AvisoSiguiente');
 const TEMPLATE = 'pedido_siguiente';
@@ -14,7 +14,8 @@ function abierto(parada) {
   const pedido = parada?.pedido;
   if (!pedido || pedido.baja_logica || pedido.estado === 'cancelado') return false;
   if (['entregado', 'no_entregado'].includes(pedido.estado)) return false;
-  return entrega !== 'entregado' && entrega !== 'fallido';
+  if (entrega === 'omitido' || entrega === 'entregado' || entrega === 'fallido') return false;
+  return true;
 }
 
 function punto(value) {
@@ -59,41 +60,32 @@ function menuDeSiguiente(nombre) {
   const quien = String(nombre || 'cliente').slice(0, 40);
   return {
     type: 'button',
-    body: { text: `${quien}, tu pedido va en camino. ¿Puedes recibirlo? Ten a la mano el código de entrega.` },
+    body: { text: `${quien}, eres el siguiente en la entrega. Estate atento.` },
     action: {
       buttons: [
-        { type: 'reply', reply: { id: 'ok_listo', title: 'Ok, listo' } },
-        { type: 'reply', reply: { id: 'no_puedo', title: 'No puedo' } },
+        { type: 'reply', reply: { id: 'disponible', title: 'Sí, disponible' } },
+        { type: 'reply', reply: { id: 'no_disponible', title: 'No disponible' } },
+        { type: 'reply', reply: { id: 'reagendar', title: 'Reagendar' } },
       ],
     },
   };
 }
 
+const CERCA_KM = 0.4;
+const TEXTO_CERCA = 'El repartidor ya está cerca. Estate atento.';
+
+function distanciaKm(a, b) {
+  const R = 6371;
+  const dLat = (b.lat - a.lat) * Math.PI / 180;
+  const dLng = (b.lng - a.lng) * Math.PI / 180;
+  const s = Math.sin(dLat / 2) ** 2
+    + Math.cos(a.lat * Math.PI / 180) * Math.cos(b.lat * Math.PI / 180) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.asin(Math.min(1, Math.sqrt(s)));
+}
+
 async function avisarSiguiente(deps, origen) {
   if (process.env.NODE_ENV === 'test' && !deps.avisarSiguiente) return { enviado: false };
-  const db = deps.getModels(deps);
-  if (typeof db.Ruta?.findAll !== 'function') return { enviado: false };
-  const rutas = await db.Ruta.findAll({
-    where: {
-      fkid_repartidor: deps.repartidorId,
-      fecha_ruta: deps.fecha,
-      baja_logica: false,
-      estado: { [Op.ne]: 'cancelada' },
-    },
-    include: [{
-      model: db.RutaPedido,
-      as: 'pedidos',
-      include: [{
-        model: db.Pedido,
-        as: 'pedido',
-        required: false,
-        include: [{ model: db.Cliente, as: 'cliente', attributes: ['id', 'nombre_completo', 'telefono'], required: false }],
-      }],
-    }],
-  });
-  const paradas = rutas.flatMap((ruta) => ruta.pedidos || [])
-    .filter((parada) => abierto(parada) && parada.liberado_en)
-    .sort((a, b) => (Number(a.orden_entrega) || 0) - (Number(b.orden_entrega) || 0));
+  const paradas = await paradasDelDia(deps);
   const siguiente = (deps.paradaId
     ? paradas.find((parada) => Number(parada.id) === Number(deps.paradaId))
     : null) || paradas.find((parada) => !parada.aviso_siguiente_en);
@@ -140,7 +132,52 @@ function quiereReagendar(texto) {
     .toLowerCase()
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '');
-  return limpio.includes('no puedo') || limpio.includes('reagendar') || limpio.includes('otro dia');
+  return limpio === 'reagendar' || limpio.includes('reagendar') || limpio.includes('otro dia');
+}
+
+async function paradasDelDia(deps) {
+  const db = deps.getModels(deps);
+  if (typeof db.Ruta?.findAll !== 'function') return [];
+  const rutas = await db.Ruta.findAll({
+    where: {
+      fkid_repartidor: deps.repartidorId,
+      fecha_ruta: deps.fecha,
+      baja_logica: false,
+      estado: { [Op.ne]: 'cancelada' },
+    },
+    include: [{
+      model: db.RutaPedido,
+      as: 'pedidos',
+      include: [{
+        model: db.Pedido,
+        as: 'pedido',
+        required: false,
+        include: [{ model: db.Cliente, as: 'cliente', attributes: ['id', 'nombre_completo', 'telefono'], required: false }],
+      }],
+    }],
+  });
+  return rutas.flatMap((ruta) => ruta.pedidos || [])
+    .filter((parada) => abierto(parada) && parada.liberado_en)
+    .sort((a, b) => (Number(a.orden_entrega) || 0) - (Number(b.orden_entrega) || 0));
+}
+
+async function avisarCerca(deps, origen) {
+  if (process.env.NODE_ENV === 'test' && !deps.avisarCerca) return { enviado: false };
+  const desde = punto(origen);
+  if (!desde) return { enviado: false };
+  const paradas = await paradasDelDia(deps);
+  const siguiente = paradas.find((parada) => !parada.aviso_cerca_en);
+  const destino = punto(siguiente);
+  if (!destino || distanciaKm(desde, destino) > CERCA_KM) return { enviado: false };
+  const pedido = siguiente.pedido;
+  const telefono = formatPhoneForWhatsApp(phoneOf(pedido));
+  if (!telefono) return { enviado: false };
+  const linea = deps.lineaWhatsApp || (await deps.lineaDelCliente?.(deps, pedido));
+  const send = deps.sendWhatsAppMessage || sendWhatsAppMessage;
+  const mensaje = await send(telefono, TEXTO_CERCA, linea);
+  if (!mensaje?.success) return { enviado: false };
+  if (typeof siguiente.update === 'function') await siguiente.update({ aviso_cerca_en: new Date() });
+  return { enviado: true };
 }
 
 function proximosDias(ahora = new Date()) {
@@ -158,6 +195,9 @@ module.exports = {
   abierto,
   minutosEntre,
   avisarSiguiente,
+  avisarCerca,
+  CERCA_KM,
+  TEXTO_CERCA,
   menuDeSiguiente,
   quiereReagendar,
   proximosDias,

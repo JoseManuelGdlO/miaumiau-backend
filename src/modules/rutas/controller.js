@@ -20,17 +20,22 @@ async function coordsDePedido(pedidoRow) {
 }
 
 async function rellenarCoordsParada(rutaPedido, data) {
-  // shortcut: solo geocodifica paradas sin pin y las guarda, para no pegarle a Maps en cada reload
+  // shortcut: un pin ya cotejado con la calle no se vuelve a pedir
+  const { claveCalle } = require('../maps/controller');
+  const clave = claveCalle(data.pedido?.direccion_entrega);
+  const cotejado = !clave || data.pedido?.pin_calle === clave;
   const actual = puntoDe({ lat: data.lat, lng: data.lng });
-  if (actual && !pinPrestado(data.pedido, actual)) {
+  if (actual && cotejado && !pinPrestado(data.pedido, actual)) {
     data.lat = actual.lat;
     data.lng = actual.lng;
     return false;
   }
-  const coords = puntoDe(data.pedido) || pinDeClienteParaPedido(data.pedido) || await coordsDePedido(rutaPedido.pedido);
+  const coords = (cotejado && (puntoDe(data.pedido) || pinDeClienteParaPedido(data.pedido))) || await coordsDePedido(rutaPedido.pedido);
   if (!coords) {
-    data.lat = null;
-    data.lng = null;
+    if (actual) {
+      data.lat = actual.lat;
+      data.lng = actual.lng;
+    }
     return false;
   }
   data.lat = coords.lat;
@@ -641,14 +646,26 @@ class RutaController {
                     include: ['ciudad']
                   },
                   {
-                    model: Inventario,
+                    model: ProductoPedido,
                     as: 'productos',
-                    include: [
-                      {
-                        model: CategoriaProducto,
-                        as: 'categoria'
-                      }
-                    ]
+                    required: false,
+                    include: [{
+                      model: Inventario,
+                      as: 'producto',
+                      attributes: ['id', 'nombre', 'descripcion'],
+                      required: false,
+                    }],
+                  },
+                  {
+                    model: PaquetePedido,
+                    as: 'paquetes',
+                    required: false,
+                    include: [{
+                      model: Paquete,
+                      as: 'paquete',
+                      attributes: ['id', 'nombre', 'descripcion'],
+                      required: false,
+                    }],
                   },
                   {
                     model: CobroEntrega,

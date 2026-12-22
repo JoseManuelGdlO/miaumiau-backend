@@ -386,27 +386,36 @@ async function persistirCliente(cliente, punto, geo) {
   cliente.direccion_geo = geo;
 }
 
-async function persistirPedido(pedido, punto) {
+async function persistirPedido(pedido, punto, clave) {
   if (!pedido || typeof pedido.update !== 'function' || !punto) return;
   const patch = { lat: punto.lat, lng: punto.lng };
   if (punto.place_id) patch.place_id = punto.place_id;
   if (punto.geocode_precision) patch.geocode_precision = punto.geocode_precision;
+  if (clave) {
+    patch.pin_calle = clave;
+    patch.coordenadas_verificadas = true;
+  }
   await pedido.update(patch);
   pedido.lat = punto.lat;
   pedido.lng = punto.lng;
   if (punto.place_id) pedido.place_id = punto.place_id;
   if (punto.geocode_precision) pedido.geocode_precision = punto.geocode_precision;
+  if (clave) {
+    pedido.pin_calle = clave;
+    pedido.coordenadas_verificadas = true;
+  }
 }
 
-function pinPedidoFino(pedido) {
+function pinPedidoFino(pedido, clave) {
   const punto = puntoDe(pedido);
   if (!punto) return null;
+  if (clave && pedido.pin_calle !== clave) return null;
   if (pedido.coordenadas_verificadas) return { ...punto, place_id: pedido.place_id || null, geocode_precision: pedido.geocode_precision || 'ROOFTOP' };
   if (PRECISO_PEDIDO.has(pedido.geocode_precision)) return { ...punto, place_id: pedido.place_id || null, geocode_precision: pedido.geocode_precision };
   return null;
 }
 
-async function pinVerificadoMismaDir(pedido, deps = {}) {
+async function pinVerificadoMismaDir(pedido, deps = {}, clave = '') {
   const dir = String(pedido?.direccion_entrega || '').trim();
   if (!dir) return null;
   try {
@@ -423,6 +432,7 @@ async function pinVerificadoMismaDir(pedido, deps = {}) {
     const row = await Pedido.findOne({ where, order: [['updated_at', 'DESC']] });
     const punto = puntoDe(row);
     if (!punto) return null;
+    if (clave && row.pin_calle !== clave) return null;
     return {
       ...punto,
       place_id: row.place_id || null,
@@ -437,15 +447,18 @@ async function geocodePedido(pedido, deps = {}) {
   if (!pedido?.direccion_entrega) return null;
   const geo = normalizarDir(pedido.direccion_entrega);
   const cliente = await cargarCliente(pedido, deps);
-  const fino = pinPedidoFino(pedido);
+  const { claveCalle } = require('./controller');
+  const clave = claveCalle(pedido.direccion_entrega);
+  const fino = pinPedidoFino(pedido, clave);
   if (fino) {
     await persistirCliente(cliente, fino, geo);
     return { lat: fino.lat, lng: fino.lng };
   }
-  if (!deps.skipCache) {
-    const cacheVerificado = await pinVerificadoMismaDir(pedido, deps);
+  const pinSinCalle = Boolean(clave && pedido.pin_calle !== clave);
+  if (!deps.skipCache && !pinSinCalle) {
+    const cacheVerificado = await pinVerificadoMismaDir(pedido, deps, clave);
     if (cacheVerificado) {
-      await persistirPedido(pedido, cacheVerificado);
+      await persistirPedido(pedido, cacheVerificado, clave);
       await persistirCliente(cliente, cacheVerificado, geo);
       return { lat: cacheVerificado.lat, lng: cacheVerificado.lng };
     }
@@ -478,7 +491,7 @@ async function geocodePedido(pedido, deps = {}) {
   if (!punto || punto.aproximado) return null;
   if (maps.esDomicilio && !maps.esDomicilio(punto, estado, ciudad?.nombre)) return null;
   const coords = { lat: punto.lat, lng: punto.lng, place_id: punto.place_id, geocode_precision: punto.geocode_precision };
-  await persistirPedido(pedido, coords);
+  await persistirPedido(pedido, coords, clave);
   await persistirCliente(cliente, coords, geo);
   return { lat: coords.lat, lng: coords.lng };
 }

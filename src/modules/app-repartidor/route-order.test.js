@@ -244,6 +244,50 @@ test('el rincón sureste va primero y su satélite se queda en la ida', () => {
   }
 });
 
+test('9 dic: el pin del centro entra en la ida, antes del extremo noreste', () => {
+  const { ordenRuta, matrizLinea } = require('./route-order');
+  const bodega = { lat: 24.018, lng: -104.696 };
+  const paradas = [
+    { id: 'w1', lat: 24.016, lng: -104.692 },
+    { id: 'w2', lat: 24.012, lng: -104.678 },
+    { id: 'c1', lat: 24.030, lng: -104.672 },
+    { id: 'n1', lat: 24.046, lng: -104.655 },
+    { id: 'ne9', lat: 24.048, lng: -104.625 },
+    { id: 'ne11', lat: 24.046, lng: -104.608 },
+    { id: 'neLejos', lat: 24.054, lng: -104.598 },
+    { id: 'sur', lat: 23.996, lng: -104.672 },
+    { id: 'centro', lat: 24.042, lng: -104.630 },
+  ];
+  const matrix = matrizLinea([bodega, ...paradas]);
+  const circular = ordenRuta(paradas, matrix, 'circular', bodega);
+  const distancia = ordenRuta(paradas, matrix, 'distancia', bodega);
+  expect(circular).toEqual(distancia);
+  expect(circular.indexOf('centro')).toBeLessThan(circular.indexOf('neLejos'));
+  expect(circular.indexOf('ne9')).toBeLessThan(circular.indexOf('ne11'));
+  expect(circular.indexOf('ne11')).toBeLessThan(circular.indexOf('neLejos'));
+  expect(circular.indexOf('neLejos')).toBeLessThan(circular.indexOf('n1'));
+});
+
+test('14 dic: el pin del oeste va antes que el noreste', () => {
+  const { ordenRuta, matrizLinea } = require('./route-order');
+  const bodega = { lat: 24.018, lng: -104.696 };
+  const paradas = [
+    { id: 'w1', lat: 24.019, lng: -104.692 },
+    { id: 'w2', lat: 24.014, lng: -104.676 },
+    { id: 'sur', lat: 23.998, lng: -104.684 },
+    { id: 'centro', lat: 24.026, lng: -104.655 },
+    { id: 'ne1', lat: 24.048, lng: -104.625 },
+    { id: 'neLejos', lat: 24.056, lng: -104.598 },
+    { id: 'oeste', lat: 24.012, lng: -104.675 },
+  ];
+  const matrix = matrizLinea([bodega, ...paradas]);
+  const circular = ordenRuta(paradas, matrix, 'circular', bodega);
+  const distancia = ordenRuta(paradas, matrix, 'distancia', bodega);
+  expect(circular).toEqual(distancia);
+  const ne = Math.min(circular.indexOf('ne1'), circular.indexOf('neLejos'));
+  expect(circular.indexOf('oeste')).toBeLessThan(ne);
+});
+
 test('al volver del este el centro va después del NE y antes del noroeste', () => {
   const { ordenRuta } = require('./route-order');
   const bodega = { lat: 24.02, lng: -104.68 };

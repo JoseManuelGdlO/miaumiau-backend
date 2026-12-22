@@ -4,7 +4,7 @@ const { avisoDeEvento } = require('../app-repartidor/avisos');
 const { Logger } = require('../../utils/logger');
 
 const log = new Logger('CallCenter');
-const MUTATIONS = new Set(['aprobar', 'extras', 'atender', 'estado', 'reasignar', 'liberarCierre', 'cierreDirecto', 'reagendar', 'cambiarFranja', 'cambiarDireccion', 'moverParada', 'liberarSiguiente', 'subirComprobante', 'anotarComprobante', 'asignarActividad', 'cerrarSinCodigo', 'resolverAyuda', 'guardarContacto', 'responder', 'liberarIntento', 'verCodigo', 'enviarCodigo', 'avisarFalla', 'archivar']);
+const MUTATIONS = new Set(['aprobar', 'extras', 'atender', 'estado', 'reasignar', 'liberarCierre', 'cierreDirecto', 'reagendar', 'cambiarFranja', 'cambiarDireccion', 'moverParada', 'liberarSiguiente', 'subirComprobante', 'anotarComprobante', 'asignarActividad', 'cerrarSinCodigo', 'resolverAyuda', 'guardarContacto', 'responder', 'liberarIntento', 'verCodigo', 'enviarCodigo', 'avisarFalla', 'archivar', 'permitirOmitir']);
 
 function live(extra) {
   return {
@@ -309,6 +309,13 @@ function cerrarSinCodigo(req, res) {
   })), 'cerrarSinCodigo');
 }
 
+function permitirOmitir(req, res) {
+  return handle(res, () => service.permitirOmitir({
+    repartidorId: req.params.id,
+    puede_omitir: req.body?.puede_omitir,
+  }), 'permitirOmitir');
+}
+
 function reasignar(req, res) {
   return handle(res, () => service.reasignar(live({
     pedidoId: req.params.id,
@@ -330,6 +337,7 @@ module.exports = {
   pedidos,
   estado,
   repartidores,
+  permitirOmitir,
   reasignar,
   liberarCierre,
   cierreDirecto,

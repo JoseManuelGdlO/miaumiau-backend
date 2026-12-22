@@ -261,6 +261,20 @@ async function solicitarLlamada(req, res) {
   }, 'solicitarLlamada');
 }
 
+async function omitir(req, res) {
+  return handle(req, res, async () => {
+    const { fecha, timezone } = await fechaDeHoy(req);
+    return service.omitirParada(depsFrom(req, { fecha, timezone }));
+  }, 'omitir');
+}
+
+async function retomar(req, res) {
+  return handle(req, res, async () => {
+    const { fecha, timezone } = await fechaDeHoy(req);
+    return service.retomarParada(depsFrom(req, { fecha, timezone }));
+  }, 'retomar');
+}
+
 async function noEntregar(req, res) {
   return handle(req, res, async () => {
     const { fecha, timezone } = await fechaDeHoy(req);
@@ -407,6 +421,8 @@ module.exports = {
   llegada,
   solicitarLlamada,
   noEntregar,
+  omitir,
+  retomar,
   codigo,
   productos,
   entregar,
