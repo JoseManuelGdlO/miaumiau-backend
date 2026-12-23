@@ -1,4 +1,4 @@
-const { replaceCarga, leerSolicitud, solicitarValidacion, refrescarCargaEnValidacion, obtenerJornada, toPedidoDto, noEntregar, detallePedido, llegada, entregar, listarAvisos, avisarCodigoAlCrear, registrarUbicacion, registrarVelocidad, resumenVelocidad, ubicacionPedido, iniciarRuta, liberarSiguienteParada, quitarEvidencia } = require('./service');
+const { replaceCarga, leerSolicitud, solicitarValidacion, refrescarCargaEnValidacion, obtenerJornada, toPedidoDto, noEntregar, detallePedido, llegada, entregar, listarAvisos, avisarCodigoAlCrear, registrarUbicacion, registrarVelocidad, resumenVelocidad, ubicacionPedido, iniciarRuta, liberarSiguienteParada, omitirParada, quitarEvidencia } = require('./service');
 
 function rutaConArena() {
   return [{
@@ -1418,6 +1418,47 @@ test('liberarSiguienteParada avisa al siguiente cliente', async () => {
   expect(siguiente.aviso_siguiente_en).toBeInstanceOf(Date);
   expect(sends).toHaveLength(1);
   expect(sends[0][2].body.text).toMatch(/siguiente/);
+});
+
+test('no libera otra parada mientras la primera abierta ya está en curso', async () => {
+  const actual = paradaParaAviso({ id: 20, orden_entrega: 1, liberado_en: new Date(), estado_entrega: 'pendiente' });
+  const posterior = paradaParaAviso({ id: 21, orden_entrega: 2, estado_entrega: 'pendiente' });
+  await expect(liberarSiguienteParada({
+    repartidorId: 1,
+    fecha: '2026-11-17',
+    models: { Ruta: { findAll: async () => [{ pedidos: [actual, posterior] }] } },
+  })).rejects.toMatchObject({ status: 409 });
+  expect(posterior.liberado_en).toBeNull();
+});
+
+test('omitir la parada en curso libera la siguiente; omitir una posterior no', async () => {
+  const actual = paradaParaAviso({ id: 20, orden_entrega: 1, liberado_en: new Date(), estado_entrega: 'pendiente' });
+  const posterior = paradaParaAviso({
+    id: 21,
+    orden_entrega: 2,
+    estado_entrega: 'pendiente',
+    fkid_pedido: 10,
+    pedido: { id: 10, estado: 'en_camino', telefono_referencia: '6180000001', cliente: { id: 5, nombre_completo: 'Luis', telefono: '6180000001' } },
+  });
+  const models = { Ruta: { findAll: async () => [{ pedidos: [actual, posterior] }] } };
+  const base = {
+    repartidor: { puede_omitir: true },
+    timezone: 'America/Mexico_City',
+    repartidorId: 1,
+    fecha: '2026-11-17',
+    avisarSiguiente: true,
+    models,
+    sendWhatsAppInteractive: async () => ({ success: true }),
+  };
+
+  await omitirParada({ ...base, rutaPedido: posterior });
+  expect(posterior.estado_entrega).toBe('omitido');
+  expect(posterior.liberado_en).toBeNull();
+
+  posterior.estado_entrega = 'pendiente';
+  await omitirParada({ ...base, rutaPedido: actual });
+  expect(actual.estado_entrega).toBe('omitido');
+  expect(posterior.liberado_en).toBeInstanceOf(Date);
 });
 
 test('combustible se admite en jornada validada (checkout), odometro no, y cerrada bloquea ambas', async () => {
