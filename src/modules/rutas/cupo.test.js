@@ -1,4 +1,12 @@
-const { exigirCupo, idsPedidosDePrueba, MAX_PARADAS_DIA, cuantosRepartidores } = require('./cupo');
+const { exigirCupo, idsPedidosDePrueba, MAX_PARADAS_DIA, cuantosRepartidores, pedidosAjenos } = require('./cupo');
+
+test('un pedido de otra ciudad no se asigna', () => {
+  const ajenos = pedidosAjenos([
+    { id: 1, fkid_ciudad: 5 },
+    { id: 2, fkid_ciudad: 4 },
+  ], 5);
+  expect(ajenos.map((pedido) => pedido.id)).toEqual([2]);
+});
 
 test('no se agrega la parada 31', async () => {
   const db = {

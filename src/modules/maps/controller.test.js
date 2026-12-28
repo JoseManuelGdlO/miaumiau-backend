@@ -1,4 +1,4 @@
-const { direccionDeRespaldo, enElEstado, centroDeCiudad, isStreetFound, esDomicilio, esPinUtil, sugerenciasDeResultados } = require('./controller');
+const { direccionDeRespaldo, enElEstado, cabeEnCiudad, isStreetFound, esDomicilio, esPinUtil, sugerenciasDeResultados, piezasDeDireccion, dentroDeBodega } = require('./controller');
 
 test('una ciudad de prueba se busca como lugar de México', () => {
   expect(direccionDeRespaldo('Durango')).toBe('Durango, México');
@@ -6,15 +6,29 @@ test('una ciudad de prueba se busca como lugar de México', () => {
   expect(direccionDeRespaldo('A')).toBe('');
 });
 
-test('Durango tiene un centro si Google no responde', () => {
-  expect(centroDeCiudad('Durango').lat).toBeCloseTo(24.0277, 3);
-  expect(centroDeCiudad('Bodega', 'otro')).toBeNull();
+test('el nombre de la ciudad no cuenta como calle', () => {
+  expect(piezasDeDireccion('Av. Vallarta 100, Guadalajara', 'Guadalajara').calles).toEqual(['vallarta']);
+});
+
+test('un pin de Guadalajara no pasa con la bodega de Durango', () => {
+  expect(dentroDeBodega(
+    { lat: 20.6597, lng: -103.3496 },
+    { lat: 24.0148033, lng: -104.6931638 },
+  )).toBe(false);
 });
 
 test('dirección fuera del departamento falla', () => {
   expect(enElEstado('Calle Independencia 12, Guadalajara, Jalisco, México', 'Durango')).toBe(false);
   expect(enElEstado('Calle Independencia 12, Durango, Durango, México', 'Durango')).toBe(true);
   expect(enElEstado('C. 5 de Febrero 10, 34000, Dgo., México', 'Durango')).toBe(true);
+  expect(enElEstado('Castillo de Chapultepec 2679, El Fortín, 45066 Zapopan, Jal., México', 'Jalisco')).toBe(true);
+  expect(cabeEnCiudad('Castillo de Chapultepec 2679, El Fortín, 45066 Zapopan, Jal., México', 'Guadalajara', 'Jalisco')).toBe(true);
+});
+
+test('una calle de Durango con nombre de otro estado sí cabe', () => {
+  expect(cabeEnCiudad('Toma de Zacatecas 206, Benigno Montoya, 34195 Durango, Dgo., México', 'Durango', 'Durango')).toBe(true);
+  expect(cabeEnCiudad('Calle Real 10, Durango, 34000 Chihuahua, México', 'Durango', 'Durango')).toBe(false);
+  expect(cabeEnCiudad('Calle X, Zacatecas, Zac., México', 'Durango', 'Durango')).toBe(false);
 });
 
 test('el centro de ciudad no cuenta como domicilio', () => {

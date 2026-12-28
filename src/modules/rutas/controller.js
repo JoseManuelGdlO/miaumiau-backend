@@ -1,5 +1,5 @@
 const { Ruta, RutaPedido, Pedido, Repartidor, City, Cliente, Inventario, CategoriaProducto, ProductoPedido, PaquetePedido, Paquete, CobroEntrega } = require('../../models');
-const { exigirCupo } = require('./cupo');
+const { exigirCupo, pedidosAjenos } = require('./cupo');
 const { Op } = require('sequelize');
 const { validationResult } = require('express-validator');
 const { applyCityFilter } = require('../../utils/cityFilter');
@@ -19,10 +19,10 @@ async function coordsDePedido(pedidoRow) {
   return geocodePedido(pedidoRow);
 }
 
-async function rellenarCoordsParada(rutaPedido, data) {
+async function rellenarCoordsParada(rutaPedido, data, ciudadNombre) {
   // shortcut: un pin ya cotejado con la calle no se vuelve a pedir
   const { claveCalle } = require('../maps/controller');
-  const clave = claveCalle(data.pedido?.direccion_entrega);
+  const clave = claveCalle(data.pedido?.direccion_entrega, ciudadNombre || data.pedido?.ciudad?.nombre);
   const cotejado = !clave || data.pedido?.pin_calle === clave;
   const actual = puntoDe({ lat: data.lat, lng: data.lng });
   if (actual && cotejado && !pinPrestado(data.pedido, actual)) {
@@ -358,7 +358,7 @@ class RutaController {
         
         for (const rutaPedido of ruta.pedidos) {
           const rutaPedidoData = rutaPedido.toJSON();
-          if (await rellenarCoordsParada(rutaPedido, rutaPedidoData)) coordsNuevas = true;
+          if (await rellenarCoordsParada(rutaPedido, rutaPedidoData, ruta.ciudad?.nombre)) coordsNuevas = true;
           
           if (rutaPedidoData.pedido && rutaPedidoData.pedido.id) {
             // Cargar productos manualmente
@@ -552,21 +552,12 @@ class RutaController {
         offset: parseInt(offset)
       });
 
-      // Filtrar por ciudad si se especifica
-      let pedidosFiltrados = pedidosSinAsignar;
-      if (fkid_ciudad) {
-        pedidosFiltrados = pedidosSinAsignar.filter(pedido => 
-          pedido.cliente && pedido.cliente.fkid_ciudad == fkid_ciudad
-        );
-      }
+      const pedidosFiltrados = pedidosSinAsignar;
 
       // Contar total para paginación
       const totalCount = await Pedido.count({
         where: {
-          fecha_entrega_estimada: {
-            [Op.between]: [fechaInicio, fechaFin]
-          },
-          baja_logica: false,
+          ...pedidoWhere,
           id: {
             [Op.notIn]: await RutaPedido.findAll({
               attributes: ['fkid_pedido'],
@@ -583,15 +574,7 @@ class RutaController {
               ]
             }).then(results => results.map(r => r.fkid_pedido))
           }
-        },
-        include: [
-          {
-            model: Cliente,
-            as: 'cliente',
-            where: fkid_ciudad ? { fkid_ciudad } : undefined,
-            attributes: []
-          }
-        ]
+        }
       });
 
       res.json({
@@ -842,6 +825,14 @@ class RutaController {
         return res.status(400).json({
           success: false,
           message: 'Algunos pedidos no existen o están dados de baja'
+        });
+      }
+
+      const ajenos = pedidosAjenos(pedidosExistentes, ruta.fkid_ciudad);
+      if (ajenos.length) {
+        return res.status(400).json({
+          success: false,
+          message: 'Ese pedido es de otra ciudad'
         });
       }
 

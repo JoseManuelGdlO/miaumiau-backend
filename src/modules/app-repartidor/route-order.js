@@ -356,19 +356,23 @@ function mejorCandidato(cands, matrix, indexOf, byId, origen, ids) {
   return best;
 }
 
+function tienePunto(parada) {
+  const lat = Number(parada?.lat);
+  const lng = Number(parada?.lng);
+  return Number.isFinite(lat) && Number.isFinite(lng) && !(lat === 0 && lng === 0);
+}
+
 function ordenPorZonas(paradas, bodega, matrix) {
   const conPunto = [];
   const sinPunto = [];
   for (const parada of paradas || []) {
-    if (Number.isFinite(Number(parada.lat)) && Number.isFinite(Number(parada.lng))) conPunto.push(parada);
+    if (tienePunto(parada)) conPunto.push(parada);
     else sinPunto.push(parada);
   }
   if (!conPunto.length) return null;
-  const origen = Number.isFinite(Number(bodega?.lat)) && Number.isFinite(Number(bodega?.lng))
-    ? bodega
-    : conPunto[0];
+  const origen = tienePunto(bodega) ? bodega : conPunto[0];
   if (conPunto.length === 1) return [conPunto[0].id, ...sinPunto.map((parada) => parada.id)];
-  const indexOf = indexOfIds(conPunto.map((punto) => punto.id));
+  const indexOf = indexOfIds((paradas || []).map((parada) => parada.id));
   const byId = new Map(conPunto.map((punto) => [punto.id, punto]));
   const { best, second } = ventanasLejanas(conPunto, origen);
   const ids = conPunto.map((punto) => punto.id);
@@ -402,9 +406,9 @@ function largoAbierto(chain, matrix, indexOf, byId, origen) {
   return total;
 }
 
-const DESVIO_M = 400;
+const DESVIO_M = 500;
 
-// un pin a ≤400 m de un tramo de ida se cobra: si no, el regreso a bodega lo deja para el final
+// un pin a ≤500 m de un tramo de ida se cobra: si no, el regreso a bodega lo deja para el final
 function penalizarDePaso(chain, matrix, indexOf, byId, origen) {
   let pen = 0;
   for (let i = 0; i < chain.length - 1; i += 1) {

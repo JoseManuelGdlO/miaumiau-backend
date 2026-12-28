@@ -55,20 +55,11 @@ function paramsGeocode(address, apiKey, extra = {}) {
 }
 
 async function callGeocodeApi(address, apiKey, extra = {}, httpGet) {
-  const withCp = await callGoogle(
+  return callGoogle(
     'https://maps.googleapis.com/maps/api/geocode/json',
     paramsGeocode(address, apiKey, extra),
     httpGet,
   );
-  if (withCp?.status === 'OK' && Array.isArray(withCp.results) && withCp.results.length) return withCp;
-  if (extra.codigo_postal) {
-    return callGoogle(
-      'https://maps.googleapis.com/maps/api/geocode/json',
-      paramsGeocode(address, apiKey, { ...extra, codigo_postal: undefined }),
-      httpGet,
-    );
-  }
-  return withCp;
 }
 
 async function callPlacesTextSearch(query, apiKey, bodega, httpGet) {
@@ -92,14 +83,6 @@ function direccionDeRespaldo(ciudad) {
   return `${lugar}, México`;
 }
 
-function centroDeCiudad(ciudad, estado) {
-  const key = fold(`${ciudad || ''} ${estado || ''}`);
-  if (key.includes('durango')) {
-    return { lat: 24.0277, lng: -104.6532, formatted_address: 'Durango, México', aproximado: true };
-  }
-  return null;
-}
-
 function fold(value) {
   return String(value || '')
     .normalize('NFD')
@@ -110,23 +93,32 @@ function fold(value) {
 const RUIDO_CALLE = new Set([
   'calle', 'avenida', 'blvd', 'boulevard', 'privada', 'priv', 'andador', 'cerrada',
   'calzada', 'prolongacion', 'prol', 'fraccionamiento', 'fracc', 'frac', 'colonia',
-  'nuevo', 'nueva', 'norte', 'sur', 'este', 'oeste', 'mexico', 'durango', 'numero',
+  'nuevo', 'nueva', 'norte', 'sur', 'este', 'oeste', 'mexico', 'numero',
   'esquina', 'entre',
 ]);
 
-function piezasDeDireccion(address) {
-  const limpio = fold(address).replace(/#/g, ' ').replace(/\bcp\b/g, ' ').replace(/\b\d{5}\b/g, ' ');
+function piezasDeDireccion(address, ciudad) {
+  const limpio = fold(normalizarDireccionMx(address)).replace(/#/g, ' ').replace(/\bcp\b/g, ' ').replace(/\b\d{5}\b/g, ' ');
   const numero = (limpio.match(/\b(\d{1,4})\b/) || [])[1] || '';
+  const ruidoCiudad = new Set(fold(ciudad).split(/[^a-z]+/).filter((palabra) => palabra.length >= 4));
   const calles = [...new Set(
-    limpio.replace(/\b\d+\b/g, ' ').split(/[^a-z]+/).filter((palabra) => palabra.length >= 4 && !RUIDO_CALLE.has(palabra)),
+    limpio.replace(/\b\d+\b/g, ' ').split(/[^a-z]+/).filter((palabra) => (
+      palabra.length >= 4 && !RUIDO_CALLE.has(palabra) && !ruidoCiudad.has(palabra)
+    )),
   )];
   return { numero, calles };
 }
 
-function claveCalle(address) {
-  const { numero, calles } = piezasDeDireccion(address);
+function claveCalle(address, ciudad) {
+  const { numero, calles } = piezasDeDireccion(address, ciudad);
   if (!numero || !calles.length) return '';
   return `${[...calles].sort().join('+')}|${numero}`;
+}
+
+function cercaDe(punto, centro) {
+  if (!punto || !centro) return false;
+  return Math.abs(Number(punto.lat) - Number(centro.lat)) < 0.0003
+    && Math.abs(Number(punto.lng) - Number(centro.lng)) < 0.0003;
 }
 
 function resultadoTraeCalle(formatted, piezas) {
@@ -143,23 +135,87 @@ function enElEstado(formatted, estado) {
   if (!needle) return true;
   const hay = fold(formatted);
   if (hay.includes(needle)) return true;
-  if (needle === 'durango' && /\bdgo\.?\b/.test(hay)) return true;
-  if (needle === 'dgo' && hay.includes('durango')) return true;
-  return false;
+  const par = ESTADOS_MX.find(([nombre, abrev]) => nombre === needle || abrev === needle);
+  if (!par) return false;
+  const [nombre, abrev] = par;
+  if (hay.includes(nombre)) return true;
+  return Boolean(abrev) && new RegExp(`\\b${abrev}\\.?\\b`).test(hay);
+}
+
+function esMexico(formatted) {
+  const hay = fold(formatted);
+  if (!hay) return false;
+  if (/\b(espana|spain|france|francia|italia|italy|portugal|canada|alemania|germany)\b/.test(hay)) return false;
+  if (/\b(united states|usa|eeuu)\b/.test(hay)) return false;
+  return /\bmexico\b/.test(hay) || /\b(dgo|jal|sin|chih|coah)\b/.test(hay);
+}
+
+function traeCodigoPostal(formatted, codigoPostal) {
+  const cp = String(codigoPostal || '').match(/\d{5}/)?.[0];
+  if (!cp) return true;
+  return String(formatted || '').includes(cp);
+}
+
+const ESTADOS_MX = [
+  ['baja california sur', 'bcs'],
+  ['baja california', 'baja california'],
+  ['aguascalientes', 'ags'],
+  ['campeche', 'camp'],
+  ['chiapas', 'chis'],
+  ['chihuahua', 'chih'],
+  ['coahuila', 'coah'],
+  ['colima', 'colima'],
+  ['durango', 'dgo'],
+  ['guanajuato', 'gto'],
+  ['guerrero', 'gro'],
+  ['hidalgo', 'hgo'],
+  ['jalisco', 'jal'],
+  ['michoacan', 'mich'],
+  ['morelos', 'morelos'],
+  ['nayarit', 'nayarit'],
+  ['nuevo leon', 'nuevo leon'],
+  ['oaxaca', 'oax'],
+  ['puebla', 'pue'],
+  ['queretaro', 'qro'],
+  ['quintana roo', 'quintana roo'],
+  ['san luis potosi', 'slp'],
+  ['sinaloa', 'sin'],
+  ['sonora', 'sonora'],
+  ['tabasco', 'tabasco'],
+  ['tamaulipas', 'tamps'],
+  ['tlaxcala', 'tlax'],
+  ['veracruz', 'veracruz'],
+  ['yucatan', 'yuc'],
+  ['zacatecas', 'zac'],
+];
+
+function estadoAjeno(formatted, esperado) {
+  // shortcut: el estado va al final; un nombre de calle como Zacatecas no cuenta
+  const parts = String(formatted || '').split(',').map((s) => fold(s).trim()).filter(Boolean);
+  const ultimo = parts[parts.length - 1] || '';
+  const hay = /^(mexico|espana|spain)$/.test(ultimo) ? (parts[parts.length - 2] || '') : ultimo;
+  const needle = fold(esperado);
+  return ESTADOS_MX.some(([nombre, abrev]) => {
+    if (nombre === needle || abrev === needle) return false;
+    return new RegExp(`\\b${nombre}\\b`).test(hay) || new RegExp(`\\b${abrev}\\b`).test(hay);
+  });
 }
 
 function cabeEnCiudad(formatted, ciudad, estado) {
-  const tieneEstado = Boolean(fold(estado).trim());
-  const tieneCiudad = Boolean(fold(ciudad).trim());
-  if (!tieneEstado && !tieneCiudad) return true;
-  if (tieneEstado && enElEstado(formatted, estado)) return true;
-  if (tieneCiudad && enElEstado(formatted, ciudad)) return true;
-  return false;
+  if (!esMexico(formatted)) return false;
+  const real = estadoDeCiudad(ciudad, estado);
+  if (real && estadoAjeno(formatted, real)) return false;
+  if (real) return enElEstado(formatted, real);
+  if (fold(ciudad).trim()) return enElEstado(formatted, ciudad);
+  return true;
 }
 
-function yaTrae(texto, pieza) {
-  const n = fold(pieza).trim();
-  return n.length >= 2 && fold(texto).includes(n);
+function dentroDeBodega(punto, bodega) {
+  if (!punto || punto.lat == null || punto.lng == null) return false;
+  if (bodega) return kmHaversine(punto, bodega) <= RADIO_KM;
+  const lat = Number(punto.lat);
+  const lng = Number(punto.lng);
+  return lat >= 14.5 && lat <= 32.8 && lng >= -118.5 && lng <= -86.5;
 }
 
 function esSoloCiudad(formatted) {
@@ -203,11 +259,35 @@ function kmHaversine(a, b) {
   return 2 * R * Math.asin(Math.min(1, Math.sqrt(s)));
 }
 
-function bodegaDe({ ciudad, estado, bodega } = {}) {
+const POR_NOMBRE = {
+  durango: 'Durango',
+  chihuahua: 'Chihuahua',
+  'ciudad juarez': 'Chihuahua',
+  culiacan: 'Sinaloa',
+  guadalajara: 'Jalisco',
+  mazatlan: 'Sinaloa',
+  saltillo: 'Coahuila',
+};
+
+function estadoDeCiudad(nombre, departamento) {
+  const porNombre = POR_NOMBRE[fold(nombre)];
+  if (porNombre) return porNombre;
+  const dep = fold(departamento);
+  const estados = new Set([
+    'aguascalientes', 'baja california', 'baja california sur', 'campeche', 'chiapas', 'chihuahua',
+    'coahuila', 'colima', 'ciudad de mexico', 'durango', 'guanajuato', 'guerrero', 'hidalgo',
+    'jalisco', 'mexico', 'michoacan', 'morelos', 'nayarit', 'nuevo leon', 'oaxaca', 'puebla',
+    'queretaro', 'quintana roo', 'san luis potosi', 'sinaloa', 'sonora', 'tabasco', 'tamaulipas',
+    'tlaxcala', 'veracruz', 'yucatan', 'zacatecas',
+  ]);
+  return estados.has(dep) ? String(departamento).trim() : '';
+}
+
+function bodegaDe(bodega) {
   if (bodega && Number.isFinite(Number(bodega.lat)) && Number.isFinite(Number(bodega.lng))) {
     return { lat: Number(bodega.lat), lng: Number(bodega.lng) };
   }
-  return centroDeCiudad(ciudad, estado);
+  return null;
 }
 
 function boundsDe(bodega) {
@@ -218,6 +298,9 @@ function boundsDe(bodega) {
 
 function normalizarDireccionMx(address) {
   return String(address || '')
+    .replace(/([a-záéíóúñ])([A-ZÁÉÍÓÚÑ])/g, '$1 $2')
+    .replace(/#?\s*(\d+)(pte|ote|nte)\b/gi, '$1')
+    .replace(/\bcolonia\b/gi, ' ')
     .replace(/\b(esquina|esq\.?)\b/gi, ' ')
     .replace(/\bs\/n\b/gi, ' ')
     .replace(/\bentre\b[\s\S]{0,80}?\by\b[\s\S]{0,40}?(?=,|$)/gi, ' ')
@@ -226,16 +309,42 @@ function normalizarDireccionMx(address) {
     .trim();
 }
 
+function sinLugarAjeno(address, codigo_postal) {
+  const propio = String(codigo_postal || '').match(/\d{5}/)?.[0] || '';
+  if (!propio) return String(address || '');
+  return String(address || '')
+    .replace(/\b(\d{5})\b(?:\s*,\s*[A-Za-zÁÉÍÓÚÜÑáéíóúüñ][^,]*)?/g, (todo, cp) => (
+      cp.slice(0, 2) === propio.slice(0, 2) ? todo : ''
+    ))
+    .replace(/\s+,/g, ',')
+    .replace(/,\s*,/g, ',')
+    .replace(/\s+/g, ' ')
+    .replace(/^[,\s]+|[,\s]+$/g, '')
+    .trim();
+}
+
+function cpDeDireccion(address, codigo_postal) {
+  const texto = String(address || '');
+  const pedido = String(codigo_postal || '').match(/\d{5}/)?.[0] || '';
+  const inicio = texto.match(/^\s*(\d{5})\b/)?.[1] || '';
+  const resto = inicio ? texto.replace(/^\s*\d{5}\b/, '') : texto;
+  const interno = resto.match(/\b(\d{5})\b/)?.[1] || '';
+  if (interno && inicio && interno !== inicio) return interno;
+  if (interno) return interno;
+  return pedido || inicio || '';
+}
+
 function consultasDeDireccion(address, { colonia, ciudad, estado, codigo_postal } = {}) {
-  const limpio = normalizarDireccionMx(address);
-  const parts = limpio.split(',').map((s) => s.trim()).filter(Boolean);
-  const conNumero = parts.filter((p) => /\d/.test(p) && !/^\d{5}\b/.test(p));
-  const cola = [colonia, codigo_postal, ciudad, estado, 'México'].filter((v) => v && !yaTrae(limpio, v));
-  const queries = [limpio];
-  const original = String(address || '').trim();
-  if (original && original !== limpio) queries.push(original);
-  for (const calle of conNumero) queries.push([calle, ...cola].join(', '));
-  return [...new Set(queries.filter(Boolean))];
+  const cp = cpDeDireccion(address, codigo_postal);
+  const limpio = normalizarDireccionMx(sinLugarAjeno(address, cp));
+  const real = estadoDeCiudad(ciudad, estado);
+  const coloniaLimpia = colonia && !(fold(address).includes(fold(colonia)) && !fold(limpio).includes(fold(colonia))) ? colonia : '';
+  const coloniaEnTexto = coloniaLimpia && fold(limpio).includes(fold(coloniaLimpia)) ? '' : coloniaLimpia;
+  const piezas = [cp, coloniaEnTexto, limpio, ciudad, real, 'México']
+    .map((parte) => String(parte || '').trim())
+    .filter(Boolean);
+  const query = [...new Set(piezas)].join(', ');
+  return query ? [query] : [];
 }
 
 function partesDeComponentes(components) {
@@ -325,43 +434,118 @@ function pinAceptable(punto, bodega) {
   return true;
 }
 
+function pinDeCalle(punto, bodega) {
+  if (!punto || !esPinUtil({ ...punto, aproximado: false })) return false;
+  if (punto.geocode_precision !== 'GEOMETRIC_CENTER') return false;
+  const types = punto.types || [];
+  if (!types.some((tipo) => tipo === 'route' || tipo === 'street_address' || tipo === 'premise' || tipo === 'establishment')) return false;
+  if (bodega && kmHaversine(punto, bodega) > RADIO_KM) return false;
+  return true;
+}
+
+function pinDeColonia(punto, bodega, colonia) {
+  if (!punto || punto.lat == null || punto.lng == null) return false;
+  if (esSoloCiudad(punto.formatted_address)) return false;
+  if (cercaDe(punto, bodega)) return false;
+  const types = punto.types || [];
+  if (!types.some((tipo) => tipo === 'neighborhood' || tipo === 'sublocality' || tipo === 'sublocality_level_1')) return false;
+  if (bodega && kmHaversine(punto, bodega) > RADIO_KM) return false;
+  const nombre = fold(colonia).trim();
+  if (nombre && !fold(punto.formatted_address).includes(nombre)) return false;
+  return true;
+}
+
+function calleSinNumero(formatted, piezas) {
+  const calles = piezas?.calles || [];
+  if (!calles.length) return false;
+  const hay = fold(formatted);
+  return calles.some((calle) => hay.includes(calle));
+}
+
 function coordsDe(data) {
   return elegirMejor(data?.status === 'OK' ? data.results : []);
 }
 
-function pinPrimero(data) {
-  if (data?.status !== 'OK') return null;
-  return pinDeResultado(data.results?.[0]);
+function primeroQueSirve(results, sirve) {
+  const pins = (results || []).map(pinDeResultado).filter(Boolean);
+  pins.sort((a, b) => rankPin(a) - rankPin(b));
+  return pins.find((punto) => sirve(punto)) || null;
 }
 
 async function resolverDireccion({ address, ciudad, colonia, codigo_postal, estado, bodega } = {}, apiKey, httpGet) {
-  const ancla = bodegaDe({ ciudad, estado, bodega });
+  const ancla = bodegaDe(bodega);
   const bounds = boundsDe(ancla);
-  const extra = { codigo_postal, bounds };
-  const piezas = piezasDeDireccion(address);
-  const sirve = (punto) => Boolean(
+  const real = estadoDeCiudad(ciudad, estado);
+  const cp = cpDeDireccion(address, codigo_postal);
+  const addressLimpia = sinLugarAjeno(address, cp);
+  const extra = { codigo_postal: cp, bounds };
+  const piezas = piezasDeDireccion(addressLimpia, ciudad);
+  const sirve = (punto, exigirCp) => Boolean(
     punto
-    && cabeEnCiudad(punto.formatted_address, ciudad, estado)
+    && cabeEnCiudad(punto.formatted_address, ciudad, real)
+    && (!exigirCp || traeCodigoPostal(punto.formatted_address, cp))
     && pinAceptable(punto, ancla)
     && resultadoTraeCalle(punto.formatted_address, piezas),
   );
-  const cruda = String(address || '').trim();
-  if (cruda) {
-    const talCual = pinPrimero(await callGeocodeApi(cruda, apiKey, { bounds }, httpGet));
-    if (sirve(talCual)) return { ...talCual, aproximado: false };
+  const sirveCalle = (punto) => Boolean(
+    punto
+    && cabeEnCiudad(punto.formatted_address, ciudad, real)
+    && pinDeCalle(punto, ancla)
+    && (resultadoTraeCalle(punto.formatted_address, piezas) || calleSinNumero(punto.formatted_address, piezas)),
+  );
+  const coloniaLimpia = colonia && !(fold(address).includes(fold(colonia)) && !fold(addressLimpia).includes(fold(colonia))) ? colonia : '';
+  const queries = consultasDeDireccion(addressLimpia, { colonia: coloniaLimpia, ciudad, estado: real, codigo_postal: cp });
+  const sirveColonia = (punto) => Boolean(
+    punto
+    && cabeEnCiudad(punto.formatted_address, ciudad, real)
+    && pinDeColonia(punto, ancla, coloniaLimpia || colonia),
+  );
+  for (const query of queries) {
+    const best = primeroQueSirve((await callGeocodeApi(query, apiKey, extra, httpGet)).results, (punto) => sirve(punto, true));
+    if (best) return { ...best, aproximado: false };
   }
-  for (const query of consultasDeDireccion(address, { colonia, ciudad, estado, codigo_postal })) {
-    const best = elegirMejor((await callGeocodeApi(query, apiKey, extra, httpGet)).results);
-    if (sirve(best)) return { ...best, aproximado: false };
+  // shortcut: el filtro postal a veces devuelve el centro de la calle; sin él vuelve el pin de azotea
+  if (cp) {
+    const sinPostal = { bounds };
+    for (const query of queries) {
+      const best = primeroQueSirve(
+        (await callGeocodeApi(query, apiKey, sinPostal, httpGet)).results,
+        (punto) => sirve(punto, false),
+      );
+      if (best) return { ...best, aproximado: false };
+    }
   }
-  const busqueda = piezas.calles.length && piezas.numero
-    ? [piezas.calles.join(' '), piezas.numero, colonia, ciudad, estado].filter(Boolean).join(', ')
-    : cruda;
+  // shortcut: sin número de azotea, el centro de la calle dentro de la ciudad sí se dibuja
+  for (const query of queries) {
+    const best = primeroQueSirve(
+      (await callGeocodeApi(query, apiKey, { bounds }, httpGet)).results,
+      sirveCalle,
+    );
+    if (best) return { ...best, aproximado: false };
+  }
+  // shortcut: sin calle, el centro de la colonia en la ciudad sí entra al mapa y al ruteo
+  const consultasColonia = coloniaLimpia
+    ? [...queries, [coloniaLimpia, ciudad, real, 'México'].filter(Boolean).join(', ')]
+    : queries;
+  for (const query of consultasColonia) {
+    const best = primeroQueSirve(
+      (await callGeocodeApi(query, apiKey, { bounds }, httpGet)).results,
+      sirveColonia,
+    );
+    if (best) {
+      return {
+        ...best,
+        geocode_precision: 'GEOMETRIC_CENTER',
+        aproximado: false,
+      };
+    }
+  }
+  const busqueda = queries[0] || '';
   const places = await callPlacesTextSearch(busqueda, apiKey, ancla, httpGet);
   const placePin = elegirMejor(places?.results);
   if (
     placePin
-    && cabeEnCiudad(placePin.formatted_address, ciudad, estado)
+    && cabeEnCiudad(placePin.formatted_address, ciudad, real)
     && esPinUtil({ ...placePin, aproximado: false })
     && (!ancla || kmHaversine(placePin, ancla) <= RADIO_KM)
     && resultadoTraeCalle(placePin.formatted_address, piezas)
@@ -396,11 +580,29 @@ function esDomicilio(punto, estado, ciudad) {
   return cabeEnCiudad(punto.formatted_address, ciudad, estado);
 }
 
+async function anclaDeCiudad({ fkid_ciudad, ciudad } = {}, apiKey) {
+  const { City } = require('../../models');
+  const attrs = ['id', 'nombre', 'departamento', 'direccion_operaciones', 'codigo_postal_operaciones'];
+  let row = null;
+  if (fkid_ciudad) row = await City.findByPk(fkid_ciudad, { attributes: attrs });
+  if (!row && ciudad) {
+    row = await City.findOne({
+      where: { nombre: ciudad, baja_logica: false },
+      attributes: attrs,
+    });
+  }
+  if (!row) return { nombre: ciudad || null, bodega: null, faltaBodega: false };
+  if (!row.direccion_operaciones) return { nombre: row.nombre, bodega: null, faltaBodega: true };
+  const { coordsBodegaRuta } = require('./google');
+  const bodega = await coordsBodegaRuta({ ciudad: row, fkid_ciudad: row.id }, { apiKey });
+  return { nombre: row.nombre, bodega, faltaBodega: !bodega };
+}
+
 class MapsController {
   // Geocodificar una dirección
   async geocodeAddress(req, res, next) {
     try {
-      const { address, ciudad, codigo_postal, colonia, estado } = req.body;
+      const { address, ciudad, codigo_postal, colonia, estado, fkid_ciudad } = req.body;
 
       if (!address) {
         return res.status(400).json({
@@ -424,8 +626,17 @@ class MapsController {
         });
       }
 
-      const punto = await resolverDireccion({ address, ciudad, colonia, codigo_postal, estado }, apiKey);
-      if (punto && !cabeEnCiudad(punto.formatted_address, ciudad, estado)) {
+      const ancla = (fkid_ciudad || ciudad)
+        ? await anclaDeCiudad({ fkid_ciudad, ciudad }, apiKey)
+        : { nombre: ciudad, bodega: null, faltaBodega: false };
+      if (ancla.faltaBodega) {
+        return res.status(422).json({ success: false, message: AVISO_SIN_UBICAR });
+      }
+      const ciudadNombre = ancla.nombre || ciudad;
+      const bodega = ancla.bodega;
+
+      const punto = await resolverDireccion({ address, ciudad: ciudadNombre, colonia, codigo_postal, estado, bodega }, apiKey);
+      if (punto && !cabeEnCiudad(punto.formatted_address, ciudadNombre, estado)) {
         return res.status(422).json({
           success: false,
           message: estado ? `Esa dirección no está en ${estado}. Comunícate a soporte para confirmarla.` : AVISO_SIN_UBICAR,
@@ -622,11 +833,25 @@ class MapsController {
         try {
           const address = typeof addressData === 'string' ? addressData : addressData.address;
           const ciudad = typeof addressData === 'object' ? addressData.ciudad : undefined;
+          const fkid_ciudad = typeof addressData === 'object' ? addressData.fkid_ciudad : undefined;
           const codigo_postal = typeof addressData === 'object' ? addressData.codigo_postal : undefined;
           const colonia = typeof addressData === 'object' ? addressData.colonia : undefined;
           const estado = typeof addressData === 'object' ? addressData.estado : undefined;
+          const ancla = (fkid_ciudad || ciudad)
+            ? await anclaDeCiudad({ fkid_ciudad, ciudad }, apiKey)
+            : { nombre: ciudad, bodega: null, faltaBodega: false };
+          if (ancla.faltaBodega) {
+            return { address: addressKey, success: false, error: AVISO_SIN_UBICAR };
+          }
 
-          const punto = await resolverDireccion({ address, ciudad, colonia, codigo_postal, estado }, apiKey);
+          const punto = await resolverDireccion({
+            address,
+            ciudad: ancla.nombre || ciudad,
+            colonia,
+            codigo_postal,
+            estado,
+            bodega: ancla.bodega,
+          }, apiKey);
           if (!punto) {
             return { address: addressKey, success: false, error: AVISO_SIN_UBICAR };
           }
@@ -665,7 +890,9 @@ module.exports.direccionDeRespaldo = direccionDeRespaldo;
 module.exports.resolverDireccion = resolverDireccion;
 module.exports.enElEstado = enElEstado;
 module.exports.cabeEnCiudad = cabeEnCiudad;
-module.exports.centroDeCiudad = centroDeCiudad;
+module.exports.estadoDeCiudad = estadoDeCiudad;
+module.exports.dentroDeBodega = dentroDeBodega;
+module.exports.traeCodigoPostal = traeCodigoPostal;
 module.exports.isStreetFound = isStreetFound;
 module.exports.esDomicilio = esDomicilio;
 module.exports.esPinUtil = esPinUtil;
@@ -673,9 +900,11 @@ module.exports.normalizarDireccionMx = normalizarDireccionMx;
 module.exports.consultasDeDireccion = consultasDeDireccion;
 module.exports.elegirMejor = elegirMejor;
 module.exports.pinAceptable = pinAceptable;
+module.exports.pinDeColonia = pinDeColonia;
 module.exports.kmHaversine = kmHaversine;
 module.exports.piezasDeDireccion = piezasDeDireccion;
 module.exports.claveCalle = claveCalle;
+module.exports.cercaDe = cercaDe;
 module.exports.resultadoTraeCalle = resultadoTraeCalle;
 module.exports.sugerenciasDeResultados = sugerenciasDeResultados;
 module.exports.partesDeComponentes = partesDeComponentes;

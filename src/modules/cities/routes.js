@@ -24,6 +24,10 @@ const validateCity = [
   body('direccion_operaciones')
     .isLength({ min: 10, max: 500 })
     .withMessage('La dirección debe tener entre 10 y 500 caracteres'),
+
+  body('codigo_postal_operaciones')
+    .matches(/^\d{5}$/)
+    .withMessage('El código postal de operaciones debe tener 5 dígitos'),
   
   body('estado_inicial')
     .optional()

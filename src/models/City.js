@@ -37,6 +37,13 @@ module.exports = (sequelize, DataTypes) => {
         notEmpty: true
       }
     },
+    codigo_postal_operaciones: {
+      type: DataTypes.STRING(5),
+      allowNull: true,
+      validate: {
+        is: /^\d{5}$/
+      }
+    },
     estado_inicial: {
       type: DataTypes.ENUM('activa', 'inactiva', 'en_construccion', 'mantenimiento', 'suspendida'),
       allowNull: false,

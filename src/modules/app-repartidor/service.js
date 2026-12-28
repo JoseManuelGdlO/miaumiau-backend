@@ -275,10 +275,10 @@ async function calcularCargaDelDia(deps = {}) {
   return resumirRutas(rutas);
 }
 
-function esCentroCiudad(punto) {
-  return Boolean(punto)
-    && Math.abs(punto.lat - 24.0277) < 0.0003
-    && Math.abs(punto.lng + 104.6532) < 0.0003;
+function esCentroCiudad(punto, bodega) {
+  if (!punto || !bodega) return false;
+  return Math.abs(Number(punto.lat) - Number(bodega.lat)) < 0.0003
+    && Math.abs(Number(punto.lng) - Number(bodega.lng)) < 0.0003;
 }
 
 function geoDelDia(rutas) {
@@ -294,13 +294,19 @@ function geoDelDia(rutas) {
 async function asegurarCoordsRuta(rutas, deps = {}) {
   for (const ruta of rutas || []) {
     if (ruta.estado === 'cancelada') continue;
+    let bodega = null;
+    try {
+      bodega = await coordsBodega(ruta, process.env.GOOGLE_MAPS_API_KEY, deps);
+    } catch {
+      bodega = null;
+    }
     for (const rp of ruta.pedidos || []) {
       const pedido = rp.pedido;
       if (!pedido || pedido.estado === 'cancelado' || pedido.baja_logica) continue;
       const guardado = puntoDe(rp);
       const prestado = pinPrestado(pedido, guardado);
       const propio = prestado ? null : (guardado || pinDeClienteParaPedido(pedido));
-      if (propio && !esCentroCiudad(propio)) {
+      if (propio && !esCentroCiudad(propio, bodega)) {
         if (!guardado) {
           rp.lat = propio.lat;
           rp.lng = propio.lng;
@@ -309,7 +315,7 @@ async function asegurarCoordsRuta(rutas, deps = {}) {
       }
       const coords = await geocodePedido(pedido, {
         ...deps,
-        skipCache: Boolean(prestado) || !guardado || esCentroCiudad(guardado),
+        skipCache: Boolean(prestado) || !guardado || esCentroCiudad(guardado, bodega),
       });
       if (!coords) {
         if (prestado) {
@@ -959,15 +965,20 @@ async function ordenarUnaRuta(ruta, deps = {}) {
   } catch {
     bodega = null;
   }
-  const paradas = grupo.map((rp) => ({
-    id: rp.id,
-    horario: rp.pedido?.horario_preferente || null,
-    lat: rp.lat == null ? null : Number(rp.lat),
-    lng: rp.lng == null ? null : Number(rp.lng),
-    orden_manual: Boolean(rp.orden_manual),
-    orden_entrega: rp.orden_entrega,
-  }));
-  const origen = bodega || paradas.find((parada) => Number.isFinite(parada.lat) && Number.isFinite(parada.lng));
+  const paradas = grupo.map((rp) => {
+    const lat = rp.lat == null || rp.lat === '' ? null : Number(rp.lat);
+    const lng = rp.lng == null || rp.lng === '' ? null : Number(rp.lng);
+    const vale = Number.isFinite(lat) && Number.isFinite(lng) && !(lat === 0 && lng === 0);
+    return {
+      id: rp.id,
+      horario: rp.pedido?.horario_preferente || null,
+      lat: vale ? lat : null,
+      lng: vale ? lng : null,
+      orden_manual: Boolean(rp.orden_manual),
+      orden_entrega: rp.orden_entrega,
+    };
+  });
+  const origen = bodega || paradas.find((parada) => parada.lat != null && parada.lng != null);
   if (!origen) return;
   const modo = deps.prioridad === 'hora' ? 'hora' : deps.prioridad === 'circular' ? 'circular' : 'distancia';
   const cierra = modo !== 'hora' || Boolean(ruta.regresa_bodega);
@@ -2463,7 +2474,7 @@ async function ubicacionPedido(deps = {}) {
   const pegadoAlGps = (p) => p && gps && Math.abs(p.lat - gps.lat) < 0.0007 && Math.abs(p.lng - gps.lng) < 0.0007;
   let punto = puntoDe(rutaPedido);
   const { claveCalle } = require('../maps/controller');
-  const clave = claveCalle(rutaPedido.pedido?.direccion_entrega);
+  const clave = claveCalle(rutaPedido.pedido?.direccion_entrega, rutaPedido.pedido?.ciudad?.nombre);
   if (clave && rutaPedido.pedido?.pin_calle !== clave) punto = null;
   // shortcut: coords pegadas al GPS son del repartidor, no del domicilio
   if (pegadoAlGps(punto) || pinPrestado(rutaPedido.pedido, punto)) punto = null;
