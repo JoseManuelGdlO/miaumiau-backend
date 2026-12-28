@@ -469,6 +469,71 @@ test('distanceMatrix mezcla metros y segundos', async () => {
   expect(matrix[0][1]).not.toBe(matrix[1][0]);
 });
 
+test('paradas sin pin no cambian el orden de las que sí tienen pin', () => {
+  const { ordenRuta, matrizLinea } = require('./route-order');
+  const bodega = { lat: 24.0148033, lng: -104.6931638 };
+  const conPin = [
+    { id: 1, lat: 24.0178264, lng: -104.6738668 },
+    { id: 2, lat: 24.0037898, lng: -104.6706345 },
+    { id: 3, lat: 24.0241486, lng: -104.6660473 },
+    { id: 4, lat: 24.0756950, lng: -104.5817427 },
+    { id: 5, lat: 23.9909015, lng: -104.6963128 },
+  ];
+  const mezcladas = [
+    conPin[0],
+    { id: 9, lat: null, lng: null },
+    conPin[1],
+    { id: 8, lat: 0, lng: 0 },
+    ...conPin.slice(2),
+  ];
+  const ordenPines = ordenRuta(conPin, matrizLinea([bodega, ...conPin]), 'circular', bodega);
+  const ordenMixto = ordenRuta(mezcladas, matrizLinea([bodega, ...mezcladas]), 'circular', bodega);
+  expect(ordenMixto.filter((id) => id !== 9 && id !== 8)).toEqual(ordenPines);
+  expect(ordenMixto.slice(-2).sort()).toEqual([8, 9]);
+  expect(ordenRuta(mezcladas, matrizLinea([bodega, ...mezcladas]), 'distancia', bodega)).toEqual(ordenMixto);
+});
+
+test('23 dic Durango: el sur va antes del centro, el este antes del NE y el oeste al volver', () => {
+  const { ordenRuta, matrizLinea } = require('./route-order');
+  const bodega = { lat: 24.0148033, lng: -104.6931638 };
+  const paradas = [
+    { id: 'garcia', lat: 24.0178264, lng: -104.6738668 },
+    { id: 'escobedo', lat: 24.0037898, lng: -104.6706345 },
+    { id: 'abasolo', lat: 24.0044031, lng: -104.6719915 },
+    { id: 'molino', lat: 24.0039553, lng: -104.6633184 },
+    { id: 'marquez', lat: 24.0115356, lng: -104.6568884 },
+    { id: 'febrero', lat: 24.0241486, lng: -104.6660473 },
+    { id: 'cuauhtemoc', lat: 24.0213990, lng: -104.6548925 },
+    { id: 'lago', lat: 24.0301741, lng: -104.6508803 },
+    { id: 'tepehuanes', lat: 24.0240613, lng: -104.6436979 },
+    { id: 'zapata', lat: 24.0197227, lng: -104.6337756 },
+    { id: 'girasol', lat: 24.0064772, lng: -104.6340876 },
+    { id: 'nombre', lat: 24.0756950, lng: -104.5817427 },
+    { id: 'constelaciones', lat: 24.0604562, lng: -104.5847507 },
+    { id: 'palmas', lat: 24.0605310, lng: -104.5888373 },
+    { id: 'naranjo', lat: 24.0634094, lng: -104.5897695 },
+    { id: 'mercurio', lat: 24.0531884, lng: -104.6017195 },
+    { id: 'tule', lat: 24.0429695, lng: -104.6531978 },
+    { id: 'vizcarra', lat: 24.0424792, lng: -104.6562122 },
+    { id: 'instituto', lat: 24.0440092, lng: -104.6656718 },
+    { id: 'manzanera', lat: 24.0489888, lng: -104.6889607 },
+    { id: 'murallas', lat: 24.0415269, lng: -104.6841388 },
+    { id: 'villa', lat: 24.0407200, lng: -104.6874000 },
+    { id: 'hacienda', lat: 23.9909015, lng: -104.6963128 },
+  ];
+  const matrix = matrizLinea([bodega, ...paradas]);
+  const circular = ordenRuta(paradas, matrix, 'circular', bodega);
+  const distancia = ordenRuta(paradas, matrix, 'distancia', bodega);
+  expect(circular).toEqual(distancia);
+  expect(circular[0]).toBe('garcia');
+  expect(circular.indexOf('molino')).toBeLessThan(circular.indexOf('febrero'));
+  expect(circular.indexOf('marquez')).toBeLessThan(circular.indexOf('febrero'));
+  expect(circular.indexOf('girasol')).toBeLessThan(circular.indexOf('nombre'));
+  expect(circular.indexOf('nombre')).toBeLessThan(circular.indexOf('murallas'));
+  expect(circular.indexOf('villa')).toBeLessThan(circular.indexOf('hacienda'));
+  expect(circular[circular.length - 1]).toBe('hacienda');
+});
+
 test('sin modo o con distancia ignora el corte de las 12:00', () => {
   const { ordenRuta } = require('./route-order');
   const matrix = [

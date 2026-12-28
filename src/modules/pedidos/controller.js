@@ -18,6 +18,16 @@ const stockDb = { Inventario, Paquete, ProductoPaquete };
 const log = new Logger('Pedidos');
 const PRECISO_GEO = new Set(['ROOFTOP', 'RANGE_INTERPOLATED', 'GEOMETRIC_CENTER', 'APPROXIMATE']);
 
+async function pinSiFalta(pedido, forzar = false) {
+  const { geocodePedido, puntoDe } = require('../maps/google');
+  if (!forzar && puntoDe(pedido)) return;
+  try {
+    await geocodePedido(pedido, forzar ? { skipCache: true } : {});
+  } catch (error) {
+    log.warn('No se ubicó el pedido al guardar', { id: pedido?.id, message: error.message });
+  }
+}
+
 function pinDeBody(body = {}) {
   if (body.lat === undefined && body.lng === undefined) return {};
   if (body.lat == null || body.lng == null) {
@@ -742,6 +752,7 @@ class PedidoController {
         stripe_link_id: stripe_link_id || null,
         ...pinPedido,
       });
+      await pinSiFalta(pedido);
       await ensureDeliveryCode(pedido);
 
       // Calcular subtotal inicial
@@ -1176,7 +1187,12 @@ class PedidoController {
         rest.envio = envioPedido;
       }
 
+      const dirAntes = pedido.direccion_entrega;
       await pedido.update(rest);
+      const pinNuevo = pinDeBody(updateData);
+      if (pinNuevo.lat == null || pinNuevo.lng == null) {
+        await pinSiFalta(pedido, pedido.direccion_entrega !== dirAntes);
+      }
 
       // Actualizar productos si se proporcionan
       if (updateData.productos && Array.isArray(updateData.productos)) {

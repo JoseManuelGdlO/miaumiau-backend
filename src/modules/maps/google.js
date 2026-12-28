@@ -314,56 +314,51 @@ async function coordsBodegaRuta(ruta, deps = {}) {
   if (!ciudad && ruta?.fkid_ciudad) {
     const City = deps.City || require('../../models').City;
     ciudad = await City.findByPk(ruta.fkid_ciudad, {
-      attributes: ['id', 'nombre', 'departamento', 'direccion_operaciones'],
+      attributes: ['id', 'nombre', 'departamento', 'direccion_operaciones', 'codigo_postal_operaciones'],
     });
   }
   const dir = String(ciudad?.direccion_operaciones || '').trim();
   if (!dir) return null;
-  const cacheKey = `${ruta?.fkid_ciudad || ciudad?.id || dir}:${dir}`;
+  const codigo_postal = dir.match(/\b(\d{5})\b/)?.[1]
+    || String(ciudad?.codigo_postal_operaciones || '').match(/\d{5}/)?.[0];
+  const cacheKey = `${ruta?.fkid_ciudad || ciudad?.id || dir}:${dir}:${codigo_postal || ''}`;
   if (bodegaPuntoCache.has(cacheKey)) return bodegaPuntoCache.get(cacheKey);
   const apiKey = deps.apiKey || process.env.GOOGLE_MAPS_API_KEY;
   if (!apiKey) return null;
   const maps = deps.resolver || require('./controller');
+  const estado = typeof maps.estadoDeCiudad === 'function'
+    ? maps.estadoDeCiudad(ciudad.nombre, ciudad.departamento)
+    : '';
   const punto = await maps.resolverDireccion({
     address: dir,
     ciudad: ciudad.nombre,
-    estado: ciudad.departamento,
-  }, apiKey);
-  const fino = punto && !punto.aproximado ? puntoDe(punto) : null;
-  const resuelto = fino || await geocodeSuelto(dir, ciudad, apiKey, deps.httpGet, deps);
+    estado,
+    codigo_postal,
+  }, apiKey, deps.httpGet);
+  const preciso = punto && ['ROOFTOP', 'RANGE_INTERPOLATED'].includes(punto.geocode_precision);
+  const resuelto = preciso ? puntoDe(punto) : null;
   if (resuelto) bodegaPuntoCache.set(cacheKey, resuelto);
   return resuelto;
 }
 
-async function geocodeSuelto(dir, ciudad, apiKey, httpGet, deps) {
-  const address = [dir, ciudad?.nombre, ciudad?.departamento, 'México'].filter(Boolean).join(', ');
-  const response = await mapsRequest('https://maps.googleapis.com/maps/api/geocode/json', {
-    address,
-    key: apiKey,
-    region: 'mx',
-  }, httpGet, deps);
-  const loc = response?.data?.status === 'OK' ? response.data.results?.[0]?.geometry?.location : null;
-  const punto = puntoDe(loc);
-  if (!punto) return null;
-  if (Math.abs(punto.lat - 24.0277) < 0.0003 && Math.abs(punto.lng + 104.6532) < 0.0003) return null;
-  return punto;
+function pinDeRuta(punto, bodega) {
+  const { dentroDeBodega } = require('./controller');
+  return Boolean(punto) && dentroDeBodega(punto, bodega);
 }
 
 async function refrescarPolylineRuta(ruta, deps = {}) {
   if (!ruta) return null;
   const rows = [...(ruta.pedidos || [])].sort((a, b) => (Number(a.orden_entrega) || 0) - (Number(b.orden_entrega) || 0));
+  const bodega = puntoDe(deps.bodega) || await coordsBodegaRuta(ruta, deps);
   const paradas = [];
   for (const rp of rows) {
     const punto = puntoDe(rp) || puntoDe(rp.pedido?.cliente);
-    if (!punto) continue;
+    if (!pinDeRuta(punto, bodega)) continue;
     paradas.push({ orden: Number(rp.orden_entrega) || paradas.length + 1, lat: punto.lat, lng: punto.lng });
   }
-  if (paradas.length) {
-    const bodega = await coordsBodegaRuta(ruta, deps);
-    if (bodega) {
-      paradas.unshift({ orden: 0, lat: bodega.lat, lng: bodega.lng });
-      if (ruta.regresa_bodega) paradas.push({ orden: 999, lat: bodega.lat, lng: bodega.lng });
-    }
+  if (paradas.length && bodega) {
+    paradas.unshift({ orden: 0, lat: bodega.lat, lng: bodega.lng });
+    if (ruta.regresa_bodega) paradas.push({ orden: 999, lat: bodega.lat, lng: bodega.lng });
   }
   return asegurarPolyline(ruta, paradas, deps.apiKey || process.env.GOOGLE_MAPS_API_KEY, deps.httpGet, deps);
 }
@@ -471,7 +466,9 @@ function pinPedidoFino(pedido, clave) {
   if (!punto) return null;
   if (clave && pedido.pin_calle !== clave) return null;
   if (pedido.coordenadas_verificadas) return { ...punto, place_id: pedido.place_id || null, geocode_precision: pedido.geocode_precision || 'ROOFTOP' };
-  if (PRECISO_PEDIDO.has(pedido.geocode_precision)) return { ...punto, place_id: pedido.place_id || null, geocode_precision: pedido.geocode_precision };
+  if (PRECISO_PEDIDO.has(pedido.geocode_precision) || pedido.geocode_precision === 'GEOMETRIC_CENTER') {
+    return { ...punto, place_id: pedido.place_id || null, geocode_precision: pedido.geocode_precision };
+  }
   return null;
 }
 
@@ -508,7 +505,14 @@ async function geocodePedido(pedido, deps = {}) {
   const geo = normalizarDir(pedido.direccion_entrega);
   const cliente = await cargarCliente(pedido, deps);
   const { claveCalle } = require('./controller');
-  const clave = claveCalle(pedido.direccion_entrega);
+  let ciudad = pedido.ciudad;
+  if (!ciudad && pedido.fkid_ciudad) {
+    const City = deps.City || require('../../models').City;
+    ciudad = await City.findByPk(pedido.fkid_ciudad, {
+      attributes: ['id', 'nombre', 'departamento', 'direccion_operaciones', 'codigo_postal_operaciones'],
+    });
+  }
+  const clave = claveCalle(pedido.direccion_entrega, ciudad?.nombre);
   const fino = pinPedidoFino(pedido, clave);
   if (fino) {
     await persistirCliente(cliente, fino, geo);
@@ -535,20 +539,25 @@ async function geocodePedido(pedido, deps = {}) {
   const apiKey = deps.apiKey || process.env.GOOGLE_MAPS_API_KEY;
   if (!apiKey) return null;
   const maps = deps.resolver || require('./controller');
-  let ciudad = pedido.ciudad;
-  if (!ciudad && pedido.fkid_ciudad) {
-    const City = deps.City || require('../../models').City;
-    ciudad = await City.findByPk(pedido.fkid_ciudad, { attributes: ['id', 'nombre', 'departamento'] });
+  const estado = typeof maps.estadoDeCiudad === 'function'
+    ? maps.estadoDeCiudad(ciudad?.nombre, ciudad?.departamento)
+    : (ciudad?.departamento || null);
+  const partes = pedido.direccion_partes || {};
+  const codigo_postal = String(partes.codigo_postal || pedido.direccion_entrega || '').match(/\b(\d{5})\b/)?.[1];
+  let bodega = puntoDe(deps.bodega);
+  if (!bodega && (ciudad || pedido.fkid_ciudad)) {
+    bodega = await coordsBodegaRuta({ fkid_ciudad: pedido.fkid_ciudad, ciudad }, { ...deps, resolver: maps });
+    if (!bodega) return null;
   }
-  const estado = ciudad?.departamento || null;
-  const codigo_postal = String(pedido.direccion_entrega).match(/\b(\d{5})\b/)?.[1];
   const punto = await maps.resolverDireccion({
     address: pedido.direccion_entrega,
     ciudad: ciudad?.nombre,
+    colonia: partes.colonia,
     codigo_postal,
     estado,
+    bodega,
   }, apiKey, deps.httpGet);
-  if (!punto || punto.aproximado) return null;
+  if (!punto || (punto.aproximado && punto.geocode_precision !== 'GEOMETRIC_CENTER')) return null;
   if (maps.esDomicilio && !maps.esDomicilio(punto, estado, ciudad?.nombre)) return null;
   const coords = { lat: punto.lat, lng: punto.lng, place_id: punto.place_id, geocode_precision: punto.geocode_precision };
   await persistirPedido(pedido, coords, clave);
@@ -559,11 +568,12 @@ async function geocodePedido(pedido, deps = {}) {
 async function construirTrazado(ruta, deps = {}) {
   const now = deps.now || Date.now();
   const rows = [...(ruta.pedidos || [])].sort((a, b) => (Number(a.orden_entrega) || 0) - (Number(b.orden_entrega) || 0));
+  const bodega = puntoDe(deps.bodega) || await coordsBodegaRuta(ruta, deps);
   const sin_coords = [];
   const paradas = [];
   for (const rp of rows) {
     const punto = puntoDe(rp) || puntoDe(rp.pedido?.cliente);
-    if (!punto) {
+    if (!pinDeRuta(punto, bodega)) {
       sin_coords.push({
         pedido_id: rp.pedido?.id || rp.fkid_pedido,
         direccion: rp.pedido?.direccion_entrega || null,

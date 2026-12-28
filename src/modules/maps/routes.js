@@ -33,6 +33,10 @@ const geocodeValidation = [
     .optional()
     .isLength({ min: 2, max: 100 })
     .withMessage('La ciudad debe tener entre 2 y 100 caracteres'),
+  body('fkid_ciudad')
+    .optional()
+    .isInt({ min: 1 })
+    .withMessage('La ciudad debe ser un id válido'),
   handleValidationErrors
 ];
 
