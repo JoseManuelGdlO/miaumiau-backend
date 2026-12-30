@@ -289,6 +289,7 @@ function toSolicitudDetalle({ notificacion, repartidor, cargas, pedido, numeroPe
       ...base,
       efectivo_a_depositar: Number(deposito?.efectivo_a_depositar) || 0,
       comprobante_url: comprobantePublicPath(deposito?.comprobante_deposito_path),
+      evidencias: evidencias || null,
     };
   }
   return {

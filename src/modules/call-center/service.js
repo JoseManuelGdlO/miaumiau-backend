@@ -643,6 +643,7 @@ async function toSolicitudLista(db, row, hoy) {
     const deposito = await db.JornadaRepartidor.findByPk(datos.jornada_id);
     dto.efectivo_a_depositar = Number(deposito?.efectivo_a_depositar) || 0;
     dto.comprobante_url = comprobantePublicPath(deposito?.comprobante_deposito_path);
+    dto.evidencias = require('../app-repartidor/evidencia').resumenEvidencias(deposito?.evidencias);
   }
   dto.de_hoy = esDeHoy(row, hoy);
   dto.alerta = alertaIncidencia(row, hoy);
@@ -798,7 +799,7 @@ async function detalleSolicitud(deps = {}) {
       pedido,
       dineroEsperado,
       deposito,
-      evidencias: require('../app-repartidor/evidencia').resumenEvidencias(jornada?.evidencias),
+      evidencias: require('../app-repartidor/evidencia').resumenEvidencias((jornada || deposito)?.evidencias),
     }),
     ya_validada: yaValidada,
   };

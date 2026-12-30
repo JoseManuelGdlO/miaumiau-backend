@@ -1525,3 +1525,22 @@ test('asignar actividad extra la libera aunque falte el depósito', async () => 
     orden_entrega: 3,
   }));
 });
+
+test('el cierre lleva las evidencias al call center en la lista y en el detalle', async () => {
+  const cierre = {
+    id: 9,
+    leida: false,
+    fecha_creacion: '2026-12-30',
+    hora_creacion: '18:00:00',
+    datos: { tipo: 'cierre_dia', estado_solicitud: 'abierta', repartidor_id: 3, jornada_id: 5 },
+  };
+  const alertas = [{ codigo: 'SCREEN_CAPTURE', mensaje: 'Revisa la imagen' }];
+  const models = {
+    Repartidor: { findByPk: async () => ({ id: 3, nombre_completo: 'Luis' }) },
+    JornadaRepartidor: { findByPk: async () => ({ id: 5, evidencias: { combustible: { estado: 'rechazada', alertas } } }) },
+  };
+  const [fila] = await listarSolicitudes({ models, fecha: '2026-12-30', rows: [cierre] });
+  expect(fila.evidencias.combustible.alertas).toEqual(alertas);
+  const detalle = await detalleSolicitud({ models, notificacion: cierre });
+  expect(detalle.evidencias.combustible.alertas).toEqual(alertas);
+});
