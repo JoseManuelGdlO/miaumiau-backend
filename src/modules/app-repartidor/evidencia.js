@@ -26,6 +26,7 @@ const Lectura = z.object({
   estacion: z.string().nullable(),
   folio: z.string().nullable(),
   digitos_km: z.string().nullable().optional(),
+  foto_de_pantalla: z.enum(["si", "duda", "no"]).optional(),
   confianza: z.object({
     kilometraje: confianza,
     odometro_tablero: confianza,
@@ -48,6 +49,7 @@ const JSON_SCHEMA = {
   type: "object",
   additionalProperties: false,
   required: [
+    "foto_de_pantalla",
     "legible",
     "motivo",
     "kilometraje",
@@ -63,6 +65,7 @@ const JSON_SCHEMA = {
     "confianza",
   ],
   properties: {
+    foto_de_pantalla: { type: "string", enum: ["si", "duda", "no"] },
     legible: { type: "boolean" },
     motivo: { type: "string" },
     digitos_km: { type: ["string", "null"] },
@@ -259,6 +262,15 @@ function alertasDe(tipo, datos, marcas, opciones = {}) {
   const historial = opciones.historial || {};
   const alertas = [];
   const incompleta = incompletaDe(tipo, datos);
+  if (opciones.pantalla === "si" || opciones.pantalla === "duda") {
+    alertas.push({
+      codigo: "SCREEN_CAPTURE",
+      mensaje:
+        opciones.pantalla === "si"
+          ? "La foto parece tomada a una pantalla. Revisa la veracidad de la imagen."
+          : "La foto podría haberse tomado a una pantalla. Revisa la veracidad de la imagen.",
+    });
+  }
   if (incompleta || opciones.legible === false) {
     alertas.push({
       codigo: "UNREADABLE",
@@ -475,9 +487,11 @@ function decidirLectura(tipo, raw, marcas, opciones = {}) {
   if (!parsed.success) return vacia;
   const datos = datosDe(normalizado, parsed.data);
   const incompleta = incompletaDe(normalizado, datos);
+  const pantalla = parsed.data.foto_de_pantalla;
   const alertas = alertasDe(normalizado, datos, marcas, {
     ...opciones,
     legible: parsed.data.legible,
+    pantalla,
   });
 
   const conf = parsed.data.confianza || {};
@@ -495,11 +509,19 @@ function decidirLectura(tipo, raw, marcas, opciones = {}) {
   if (incompleta || bajaConfianzaCritica) {
     estado = hayAlgo(datos) ? "revision" : "rechazada";
   }
+  let motivo =
+    estado === "validada" ? null : parsed.data.motivo.trim() || vacia.motivo;
+  // "duda" pasa con alerta para que un falso positivo no deje al repartidor sin check-in
+  if (pantalla === "si") {
+    estado = "rechazada";
+    motivo = `Parece una foto tomada a una pantalla. Toma la foto directamente ${
+      normalizado === "odometro" ? "al odómetro real" : "al ticket y al odómetro reales"
+    }.`;
+  }
 
   return {
     estado,
-    motivo:
-      estado === "validada" ? null : parsed.data.motivo.trim() || vacia.motivo,
+    motivo,
     alertas,
     ...datos,
     confianza: hayAlgo(datos) ? parsed.data.confianza : null,
@@ -579,6 +601,10 @@ async function analizarFoto({
       ? `La foto trae dos fuentes distintas: un ticket/voucher impreso y el tablero del vehículo. Obligatorios: fecha_hora_ticket (ISO 8601 con zona -06:00 de México), costo_mxn y kilometraje. ${digitos} Para odometro_tablero lee el kilometraje total del tablero (ignora el parcial/trip). Para odometro_ticket lee "ODÓMETRO ACT" del ticket (nunca "ODÓMETRO ANT"). costo_mxn (TOTAL), litros, precio_litro, fecha_hora_ticket (FECHA y HORA impresas), estacion y folio salen EXCLUSIVAMENTE del ticket impreso: NUNCA tomes el reloj del tablero como fecha_hora_ticket ni el trip/parcial del tablero como litros. Verifica que litros * precio_litro cuadre aproximadamente con costo_mxn; si no cuadra, vuelve a leer el ticket antes de responder. litros y precio_litro son opcionales: null si no aparecen o no se leen con claridad. Una coma o punto de miles en un mismo número sí forma parte del valor; un espacio entre grupos separados del tablero no.`
       : `La foto es el odómetro del vehículo. ${digitos} kilometraje y odometro_tablero deben coincidir exactamente con ese entero. odometro_ticket, costo_mxn, litros, fecha_hora_ticket, precio_litro, estacion y folio van null.`;
 
+  // Va primero en el prompt y en el schema: al final de las instrucciones de lectura el modelo deja pasar más.
+  const pantalla =
+    'Primero llena foto_de_pantalla. Esta imagen debería ser una foto tomada directamente al tablero de un vehículo (a veces con un ticket de gasolina). Determina si en realidad es una foto de otra fotografía mostrada en la pantalla de un celular, laptop o monitor, o una captura de pantalla. Señales: la escena termina en un borde recto con margen liso alrededor; marco o bisel de dispositivo; teclado, cursor, íconos o interfaz; rejilla de píxeles o moiré sobre el plástico, las agujas o el papel. La pantalla digital propia del tablero y sus reflejos son normales. Responde "si", "duda" o "no".';
+
   const response = await fetchImpl(
     "https://api.openai.com/v1/chat/completions",
     {
@@ -596,7 +622,7 @@ async function analizarFoto({
             content: [
               {
                 type: "text",
-                text: `${pide} Si un dato no se lee con claridad, no lo inventes: deja el campo en null y su confianza en null. Llena los campos que sí se lean aunque otros fallen. legible=false solo si falta algún campo obligatorio o la imagen impide leerlo, con motivo breve. No marques ilegible solo porque falten litros o precio_litro. Confianza por campo leído: "alta" solo si todos los dígitos son nítidos y sin ambigüedad; "media" si hay ligera borrosidad o reflejo pero se distingue el valor; "baja" si hubo duda en algún carácter.`,
+                text: `${pantalla} Después: ${pide} Si un dato no se lee con claridad, no lo inventes: deja el campo en null y su confianza en null. Llena los campos que sí se lean aunque otros fallen. legible=false solo si falta algún campo obligatorio o la imagen impide leerlo, con motivo breve. No marques ilegible solo porque falten litros o precio_litro. Confianza por campo leído: "alta" solo si todos los dígitos son nítidos y sin ambigüedad; "media" si hay ligera borrosidad o reflejo pero se distingue el valor; "baja" si hubo duda en algún carácter.`,
               },
               {
                 type: "image_url",

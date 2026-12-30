@@ -67,6 +67,24 @@ test('una lectura completa del odómetro queda validada', () => {
   expect(decision.alertas).toEqual([]);
 });
 
+test('una foto de pantalla pide repetirla y la duda pasa con alerta', () => {
+  const km = { kilometraje: 2712, odometro_tablero: 2712 };
+  const pantalla = decidirLectura('odometro', lectura({ ...km, foto_de_pantalla: 'si' }));
+  expect(pantalla.estado).toBe('rechazada');
+  expect(pantalla.motivo).toContain('odómetro real');
+  expect(pantalla.alertas[0].codigo).toBe('SCREEN_CAPTURE');
+
+  const ticket = decidirLectura('combustible', lectura({ foto_de_pantalla: 'si' }));
+  expect(ticket.estado).toBe('rechazada');
+  expect(ticket.motivo).toContain('ticket');
+
+  const duda = decidirLectura('odometro', lectura({ ...km, foto_de_pantalla: 'duda' }));
+  expect(duda.estado).toBe('validada');
+  expect(duda.alertas.map((a) => a.codigo)).toEqual(['SCREEN_CAPTURE']);
+
+  expect(decidirLectura('odometro', lectura({ ...km, foto_de_pantalla: 'no' })).alertas).toEqual([]);
+});
+
 test('si nada se lee la foto se rechaza', () => {
   const decision = decidirLectura('combustible', lectura({
     legible: false,
