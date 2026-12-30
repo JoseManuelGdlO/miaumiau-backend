@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 const cityController = require('./controller');
 const whatsappController = require('./whatsappController');
+const botCiudad = require('../n8n/botCiudad');
 const { authenticateToken } = require('../../middleware/auth');
 const { requireSuperAdminOrPermission } = require('../../middleware/permissions');
 const { body, param, query } = require('express-validator');
@@ -212,6 +213,18 @@ router.get('/',
   requireSuperAdminOrPermission('ver_ciudades'), 
   validateQuery, 
   cityController.getAllCities
+);
+
+router.get('/bot',
+  authenticateToken,
+  requireSuperAdminOrPermission('ver_ciudades'),
+  botCiudad.obtenerConfig
+);
+
+router.put('/bot',
+  authenticateToken,
+  requireSuperAdminOrPermission('editar_ciudades'),
+  botCiudad.guardarConfig
 );
 
 router.get('/points-of-sale',

@@ -4,6 +4,7 @@ const { Op, Sequelize } = require('sequelize');
 const {
   checkInOpens,
   canListOrders,
+  MOTIVOS_CIERRE,
   ayudaCodigoVencida,
   codesMatch,
   packageCodeComponents,
@@ -281,13 +282,18 @@ function esCentroCiudad(punto, bodega) {
     && Math.abs(Number(punto.lng) - Number(bodega.lng)) < 0.0003;
 }
 
-function geoDelDia(rutas) {
-  const viva = (rutas || []).find((ruta) => ruta.estado !== 'cancelada' && ruta.polyline_encoded)
+function rutaDelDia(rutas) {
+  return (rutas || []).find((ruta) => ruta.estado !== 'cancelada' && ruta.polyline_encoded)
     || (rutas || []).find((ruta) => ruta.estado !== 'cancelada');
+}
+
+function geoDelDia(rutas) {
+  const viva = rutaDelDia(rutas);
   return {
     polyline_encoded: viva?.polyline_encoded || null,
     tiempo_estimado: Number(viva?.tiempo_estimado) || 0,
     distancia_estimada: Number(viva?.distancia_estimada) || 0,
+    regresa_bodega: Boolean(viva?.regresa_bodega),
   };
 }
 
@@ -379,7 +385,7 @@ function resumenDesdeRutas(rutas) {
 async function resumenPedidosDelDia(deps = {}) {
   const db = getModels(deps);
   if (typeof db.Ruta?.findAll !== 'function') {
-    return { pedidos: [], polyline_encoded: null, tiempo_estimado: 0, distancia_estimada: 0 };
+    return { pedidos: [], ...geoDelDia([]), bodega: null };
   }
   const rutas = await db.Ruta.findAll({
     where: {
@@ -410,9 +416,11 @@ async function resumenPedidosDelDia(deps = {}) {
     }],
   });
   await asegurarCoordsRuta(rutas, deps);
+  const viva = rutaDelDia(rutas);
   return {
     pedidos: resumenDesdeRutas(rutas),
     ...geoDelDia(rutas),
+    bodega: viva ? await coordsBodega(viva, process.env.GOOGLE_MAPS_API_KEY, deps).catch(() => null) : null,
   };
 }
 
@@ -635,7 +643,7 @@ async function refrescarCargaEnValidacion(deps = {}) {
 
 async function obtenerJornada(deps = {}) {
   const jornada = await loadJornada(deps, { findOrCreate: false });
-  const { pedidos, polyline_encoded, tiempo_estimado, distancia_estimada } = await resumenPedidosDelDia(deps);
+  const resumen = await resumenPedidosDelDia(deps);
   if (!jornada || jornada.estado === 'borrador') {
     const calculo = await calcularCargaDelDia(deps);
     const extras = lineasExtra(jornada).map(cargaDto);
@@ -644,10 +652,7 @@ async function obtenerJornada(deps = {}) {
       dinero_esperado: dineroConExtras(calculo.dinero_esperado, extras),
       validado_por_nombre: null,
       cargas: agruparCargasLeidas([...calculo.lineas, ...extras]),
-      pedidos,
-      polyline_encoded,
-      tiempo_estimado,
-      distancia_estimada,
+      ...resumen,
       cobros: [],
       evidencias: resumenEvidencias(null),
     };
@@ -679,14 +684,13 @@ async function obtenerJornada(deps = {}) {
     virtual_cobrado: moneyOf(raw.virtual_cobrado),
     valor_carga: moneyOf(raw.valor_carga) || moneyOf(raw.dinero_esperado),
     comprobante_deposito_path: raw.comprobante_deposito_path,
+    motivo_cierre: raw.motivo_cierre || null,
+    nota_cierre: raw.nota_cierre || null,
     cerrada_en: raw.cerrada_en,
     dinero_esperado: raw.dinero_esperado == null ? 0 : Number(raw.dinero_esperado),
     validado_por_nombre: raw.validado_por_nombre || null,
     cargas: agruparCargasLeidas((raw.cargas || []).map(cargaDto)),
-    pedidos,
-    polyline_encoded,
-    tiempo_estimado,
-    distancia_estimada,
+    ...resumen,
     cobros: await cobrosDtoDelDia(deps),
     evidencias: resumenEvidencias(raw.evidencias),
   };
@@ -1800,6 +1804,9 @@ function avisoDe(row) {
     created_at: createdAtDe(row),
     pedido: pedidoDeAviso(row, datos),
   };
+  if (datos.tipo === 'cierre_dia' && datos.estado_solicitud === 'rechazada') {
+    return { tipo: 'INCIDENCIA', titulo: 'Checkout rechazado', mensaje: 'Call Center rechazó tu cierre por incidente. Continúa con tu ruta.', ...extra };
+  }
   if (datos.tipo === 'pago') {
     return { tipo: 'INSTRUCCION_ACTUALIZADA', titulo: 'Pago por transferencia', mensaje: 'Call Center registró el pago por transferencia', ...extra };
   }
@@ -2094,14 +2101,22 @@ async function registrarCaja(deps = {}) {
     fail(403, 'Falta la validación del Call Center');
   }
   if (!deps.file) fail(422, 'La caja requiere foto del comprobante');
+  const motivo = String(deps.motivo || '').trim();
+  const nota = motivo ? String(deps.nota || '').trim().slice(0, 500) : '';
+  if (motivo && !Object.hasOwn(MOTIVOS_CIERRE, motivo)) fail(422, 'Elige un motivo válido para el cierre');
+  if (motivo === 'otro' && nota.length < 3) fail(422, 'Escribe qué pasó');
+  if (motivo && jornada.estado !== 'validada') fail(409, 'Esa jornada ya está cerrada');
   await refrescarCorte({ ...deps, jornada });
   const anterior = jornada.comprobante_deposito_path;
   const nuevo = comprobantePath(deps.file);
   await jornada.update({
     efectivo_a_depositar: Number(deps.efectivo) || 0,
     comprobante_deposito_path: nuevo,
+    motivo_cierre: motivo || null,
+    nota_cierre: nota || null,
   });
-  await soltarParadasAbiertas(getModels(deps), deps.repartidorId, jornada.fecha);
+  // En un incidente las paradas siguen en la ruta por si Call Center rechaza; liberarCierre las suelta al aprobar.
+  if (!motivo) await soltarParadasAbiertas(getModels(deps), deps.repartidorId, jornada.fecha);
   if (anterior && anterior !== nuevo) {
     const archivo = path.join(__dirname, '..', '..', 'uploads', 'comprobantes', path.basename(String(anterior)));
     fs.unlink(archivo, () => {});
@@ -2109,20 +2124,22 @@ async function registrarCaja(deps = {}) {
   const repartidorNombre = await nombreDelRepartidor(deps);
   try {
     const aviso = await defaultCrearNotificacion(deps, {
-      nombre: 'Cierre de día',
-      descripcion: repartidorNombre ? `Viene de ${repartidorNombre}` : 'Viene de la cola de Call Center',
-      prioridad: 'alta',
+      nombre: repartidorNombre ? `Cierre de día de ${repartidorNombre}` : 'Cierre de día',
+      descripcion: motivo ? `Cierre por incidente: ${MOTIVOS_CIERRE[motivo]}` : 'Cierre normal',
+      prioridad: 'urgente',
       datos: {
         tipo: 'cierre_dia',
         estado_solicitud: 'abierta',
         repartidor_id: deps.repartidorId,
         jornada_id: jornada.id,
+        ...(motivo ? { motivo } : {}),
+        ...(nota ? { nota } : {}),
         ...(repartidorNombre ? { repartidor_nombre: repartidorNombre } : {}),
       },
     });
     const datosCierre = {
       ...(aviso.datos || {}),
-      actionUrl: `/dashboard/call-center?tab=operacion&aviso=${aviso.id}`,
+      actionUrl: `/dashboard/call-center?tab=checkout&aviso=${aviso.id}`,
     };
     if (typeof aviso.update === 'function') await aviso.update({ datos: datosCierre });
     else aviso.datos = datosCierre;

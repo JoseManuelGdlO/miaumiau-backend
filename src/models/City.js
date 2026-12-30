@@ -112,6 +112,17 @@ module.exports = (sequelize, DataTypes) => {
         len: [0, 20]
       }
     },
+    bot_activo: {
+      type: DataTypes.BOOLEAN,
+      allowNull: false,
+      defaultValue: true,
+      comment: 'Si es false, el bot de WhatsApp responde con el mensaje de apagado'
+    },
+    bot_numero_contacto: {
+      type: DataTypes.STRING(20),
+      allowNull: true,
+      comment: 'WhatsApp que se agrega al final del mensaje de bot apagado'
+    },
     notas_adicionales: {
       type: DataTypes.TEXT,
       allowNull: true,

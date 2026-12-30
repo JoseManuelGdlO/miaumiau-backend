@@ -42,6 +42,7 @@ router.post('/pedidos/:id/ver-codigo', ...guard, controller.verCodigo);
 router.post('/pedidos/:id/enviar-codigo', ...guard, controller.enviarCodigo);
 router.post('/falla', ...guard, controller.avisarFalla);
 router.post('/solicitudes/:id/liberar-cierre', ...guard, controller.liberarCierre);
+router.post('/solicitudes/:id/rechazar-cierre', ...guard, controller.rechazarCierre);
 router.post('/repartidores/:id/cierre-directo', ...guard, controller.cierreDirecto);
 router.post('/repartidores/:id/mensaje', ...guard, controller.responder);
 router.patch('/repartidores/:id/puede-omitir', ...guard, controller.permitirOmitir);

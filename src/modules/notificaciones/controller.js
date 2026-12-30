@@ -3,7 +3,7 @@ const { Op } = require('sequelize');
 const { sendPushForNotificacion } = require('../../services/pushService');
 const { publishNotificacion } = require('./stream');
 const { Logger } = require('../../utils/logger');
-const { presentNotificaciones, isPendingCheckIn, isSolicitud } = require('./checkInNotice');
+const { presentNotificaciones, isPendingCheckIn, isPendingCierre, isSolicitud } = require('./checkInNotice');
 
 const INBOX_VISIBLE = Sequelize.literal(
   "(JSON_UNQUOTE(JSON_EXTRACT(`datos`, '$.archivada')) IS NULL OR JSON_UNQUOTE(JSON_EXTRACT(`datos`, '$.archivada')) <> 'true')"
@@ -242,6 +242,14 @@ class NotificacionController {
         });
       }
 
+      if (isPendingCierre(notificacion)) {
+        return res.status(200).json({
+          success: true,
+          message: 'El check-out sigue pendiente hasta que Call Center lo resuelva',
+          data: notificacion
+        });
+      }
+
       await notificacion.marcarComoLeida();
 
       res.status(200).json({
@@ -283,11 +291,19 @@ class NotificacionController {
   // Marcar todas como leídas
   async marcarTodasComoLeidas(req, res, next) {
     try {
+      const cierres = await Notificacion.findAll({
+        where: {
+          leida: false,
+          created_at: { [Op.gte]: new Date(Date.now() - 2 * 86400000) },
+          [Op.and]: [Sequelize.literal("JSON_UNQUOTE(JSON_EXTRACT(`datos`, '$.tipo')) = 'cierre_dia'")],
+        },
+      });
       await Notificacion.update(
         { leida: true },
         {
           where: {
             leida: false,
+            id: { [Op.notIn]: cierres.filter((row) => isPendingCierre(row)).map((row) => row.id) },
             [Op.and]: [
               Sequelize.literal(
                 "(JSON_UNQUOTE(JSON_EXTRACT(`datos`, '$.tipo')) IS NULL OR JSON_UNQUOTE(JSON_EXTRACT(`datos`, '$.tipo')) <> 'check_in' OR JSON_UNQUOTE(JSON_EXTRACT(`datos`, '$.estado_solicitud')) = 'cancelada')"

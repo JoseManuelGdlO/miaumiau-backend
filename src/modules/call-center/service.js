@@ -639,6 +639,11 @@ async function toSolicitudLista(db, row, hoy) {
     dto.telefono = phoneOf(pedido) || null;
     dto.direccion = pedido.direccion_entrega || null;
   }
+  if (datos.tipo === 'cierre_dia' && datos.jornada_id && typeof db.JornadaRepartidor?.findByPk === 'function') {
+    const deposito = await db.JornadaRepartidor.findByPk(datos.jornada_id);
+    dto.efectivo_a_depositar = Number(deposito?.efectivo_a_depositar) || 0;
+    dto.comprobante_url = comprobantePublicPath(deposito?.comprobante_deposito_path);
+  }
   dto.de_hoy = esDeHoy(row, hoy);
   dto.alerta = alertaIncidencia(row, hoy);
   dto.archivada = Boolean(datos.archivada);
@@ -930,6 +935,15 @@ async function listarPedidos(deps = {}) {
     order: [['orden_entrega', 'ASC']],
   });
   const mapped = await pegarChats(db, rows.map((row) => toPedidoDia({ pedido: row.pedido, rutaPedido: row, ruta: row.ruta })));
+  // Las jornadas cerradas sin comprobante no salen en depósitos.
+  if (mapped.length && typeof db.JornadaRepartidor?.findAll === 'function') {
+    const jornadas = await db.JornadaRepartidor.findAll({ where: { fecha }, attributes: ['fkid_repartidor', 'estado'] });
+    const estados = new Map(jornadas.map((row) => [Number(row.fkid_repartidor), row.estado]));
+    for (const row of mapped) {
+      const estado = estados.get(Number(row.repartidor?.id));
+      if (estado) row.jornada_estado = estado;
+    }
+  }
   if (deps.repartidorId || typeof db.Pedido?.findAll !== 'function') return mapped;
   const sueltos = await db.Pedido.findAll({
     where: {
@@ -1017,6 +1031,39 @@ async function liberarCierre(deps = {}) {
   await soltarParadasAbiertas(db, jornada.fkid_repartidor, jornada.fecha || await fechaDeHoy(deps));
   await safeNotify(deps, jornada.fkid_repartidor, { type: 'jornada.actualizada' });
   return { cerrada: true, cerrado_por_nombre: quien.nombre };
+}
+
+async function rechazarCierre(deps = {}) {
+  if (!puedeAutorizarExcepcion(deps.usuario?.rol?.nombre)) fail(403, 'Solo un super admin puede rechazar el check-out');
+  const db = getModels(deps);
+  const notificacion = deps.notificacion || await db.Notificacion.findByPk(deps.notificacionId);
+  if (!notificacion) fail(404, 'Solicitud no encontrada');
+  const datos = notificacion.datos || {};
+  if (datos.tipo !== 'cierre_dia' || notificacion.leida || datos.estado_solicitud === 'cancelada') {
+    fail(409, 'Ese cierre ya no se puede rechazar');
+  }
+  const jornada = deps.jornada || await db.JornadaRepartidor.findByPk(datos.jornada_id);
+  if (!jornada || jornada.estado !== 'validada' || !jornada.comprobante_deposito_path) {
+    fail(409, 'El repartidor todavía no envió el cierre');
+  }
+  if (!jornada.motivo_cierre) fail(422, 'Solo se puede rechazar un cierre por incidente');
+  const quien = await nombreAprobador(deps);
+  await jornada.update({ comprobante_deposito_path: null, motivo_cierre: null, nota_cierre: null });
+  await notificacion.update({
+    leida: true,
+    datos: { ...datos, estado_solicitud: 'rechazada', rechazado_por_nombre: quien.nombre },
+  });
+  if (typeof db.Notificacion?.findAll === 'function') {
+    const avisos = await db.Notificacion.findAll({ where: openSolicitudWhere() });
+    for (const aviso of avisos.filter(isOpenSolicitud)) {
+      const extra = aviso.datos || {};
+      if (extra.tipo === 'cierre_dia' && Number(extra.jornada_id) === Number(jornada.id) && typeof aviso.update === 'function') {
+        await aviso.update({ leida: true, datos: { ...extra, estado_solicitud: 'cancelada' } });
+      }
+    }
+  }
+  await safeNotify(deps, jornada.fkid_repartidor, { type: 'jornada.actualizada', motivo: 'cierre_rechazado' });
+  return { rechazado: true };
 }
 
 async function cierreDirecto(deps = {}) {
@@ -1355,6 +1402,8 @@ async function listarDepositos(deps = {}) {
       estado: row.estado || null,
       efectivo_a_depositar: Number(row.efectivo_a_depositar) || 0,
       comprobante_url: comprobantePublicPath(row.comprobante_deposito_path),
+      motivo_cierre: row.motivo_cierre || null,
+      nota_cierre: row.nota_cierre || null,
     }));
 }
 
@@ -1717,6 +1766,7 @@ module.exports = {
   permitirOmitir,
   fechaDeHoy,
   liberarCierre,
+  rechazarCierre,
   cierreDirecto,
   reagendar,
   cambiarFranja,

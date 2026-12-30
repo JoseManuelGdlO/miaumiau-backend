@@ -38,6 +38,14 @@ function checkInOpens({ leida, vigente, estadoSolicitud }) {
   return Boolean(leida && vigente && estadoSolicitud === 'abierta');
 }
 
+const MOTIVOS_CIERRE = {
+  averia: 'Avería del vehículo',
+  clima: 'Clima',
+  accidente: 'Accidente',
+  emergencia: 'Emergencia personal',
+  otro: 'Otro',
+};
+
 function canListOrders(estadoJornada) {
   return estadoJornada === 'validada' || estadoJornada === 'cerrada';
 }
@@ -298,6 +306,7 @@ module.exports = {
   applyLoadChange,
   checkInOpens,
   canListOrders,
+  MOTIVOS_CIERRE,
   metodoPedidoDe,
   validatePayment,
   validateStock,

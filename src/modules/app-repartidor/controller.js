@@ -346,6 +346,8 @@ async function caja(req, res) {
       fecha,
       timezone,
       efectivo: req.body.efectivo,
+      motivo: req.body.motivo,
+      nota: req.body.nota,
       file: req.file,
     }));
   }, 'caja');

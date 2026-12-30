@@ -4,7 +4,7 @@ const { avisoDeEvento } = require('../app-repartidor/avisos');
 const { Logger } = require('../../utils/logger');
 
 const log = new Logger('CallCenter');
-const MUTATIONS = new Set(['aprobar', 'extras', 'atender', 'estado', 'reasignar', 'liberarCierre', 'cierreDirecto', 'reagendar', 'cambiarFranja', 'cambiarDireccion', 'moverParada', 'liberarSiguiente', 'subirComprobante', 'anotarComprobante', 'asignarActividad', 'cerrarSinCodigo', 'resolverAyuda', 'guardarContacto', 'responder', 'liberarIntento', 'verCodigo', 'enviarCodigo', 'avisarFalla', 'archivar', 'permitirOmitir']);
+const MUTATIONS = new Set(['aprobar', 'extras', 'atender', 'estado', 'reasignar', 'liberarCierre', 'rechazarCierre', 'cierreDirecto', 'reagendar', 'cambiarFranja', 'cambiarDireccion', 'moverParada', 'liberarSiguiente', 'subirComprobante', 'anotarComprobante', 'asignarActividad', 'cerrarSinCodigo', 'resolverAyuda', 'guardarContacto', 'responder', 'liberarIntento', 'verCodigo', 'enviarCodigo', 'avisarFalla', 'archivar', 'permitirOmitir']);
 
 function live(extra) {
   return {
@@ -124,6 +124,13 @@ function liberarCierre(req, res) {
     notificacionId: req.params.id,
     usuario: req.user,
   })), 'liberarCierre');
+}
+
+function rechazarCierre(req, res) {
+  return handle(res, () => service.rechazarCierre(live({
+    notificacionId: req.params.id,
+    usuario: req.user,
+  })), 'rechazarCierre');
 }
 
 function responder(req, res) {
@@ -340,6 +347,7 @@ module.exports = {
   permitirOmitir,
   reasignar,
   liberarCierre,
+  rechazarCierre,
   cierreDirecto,
   responder,
   contactos,

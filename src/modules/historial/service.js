@@ -37,6 +37,7 @@ const PASOS = {
   'cerrar-sin-codigo': (id) => ['Cierre sin código', `Cierre del pedido${id ? ` ${id}` : ''} sin código del cliente`],
   aprobar: (id) => ['Aprobación', `Aprobación de la carga${id ? ` ${id}` : ''}`],
   'liberar-cierre': () => ['Liberación', 'Liberación del cierre del día'],
+  'rechazar-cierre': () => ['Rechazo', 'Rechazo del cierre del día por incidente'],
   extras: (id) => ['Edición', `Producto extra en la carga${id ? ` ${id}` : ''}`],
   pedidos: (id, recurso) => ['Edición', `Pedidos agregados a la ${recurso}${id ? ` ${id}` : ''}`],
 };
