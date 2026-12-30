@@ -1442,6 +1442,8 @@ test('listar depósitos sigue mostrando el comprobante de una jornada cerrada', 
     estado: 'cerrada',
     efectivo_a_depositar: 80.5,
     comprobante_url: '/uploads/comprobantes/dep.jpg',
+    motivo_cierre: null,
+    nota_cierre: null,
   }]);
 });
 

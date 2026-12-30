@@ -333,6 +333,7 @@ test('obtenerJornada geocodifica paradas sin pin y manda el trazado', async () =
     },
     mapsApagada: false,
     apiKey: 'k',
+    bodega: { lat: 24.01, lng: -104.69 },
     resolver: {
       resolverDireccion,
       esDomicilio: () => true,
@@ -342,6 +343,7 @@ test('obtenerJornada geocodifica paradas sin pin y manda el trazado', async () =
       Ruta: {
         findAll: async () => [{
           estado: 'planificada',
+          regresa_bodega: true,
           polyline_encoded: '_p~iF~ps|U_ulLnnqC_mqNvxq`@',
           tiempo_estimado: 200,
           distancia_estimada: 62,
@@ -356,6 +358,8 @@ test('obtenerJornada geocodifica paradas sin pin y manda el trazado', async () =
   expect(data.polyline_encoded).toBe('_p~iF~ps|U_ulLnnqC_mqNvxq`@');
   expect(data.tiempo_estimado).toBe(200);
   expect(data.distancia_estimada).toBe(62);
+  expect(data.bodega).toEqual({ lat: 24.01, lng: -104.69 });
+  expect(data.regresa_bodega).toBe(true);
   expect(parada.update).toHaveBeenCalledWith({ lat: 24.024, lng: -104.67 });
 });
 

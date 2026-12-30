@@ -506,6 +506,10 @@ class CityController {
         // null o objeto válido: se persiste tal cual
       }
 
+      // Solo se cambian por PUT /cities/bot, que valida el número de contacto
+      delete updateData.bot_activo;
+      delete updateData.bot_numero_contacto;
+
       await city.update(updateData);
 
       log.info('updateCity', { id: id });

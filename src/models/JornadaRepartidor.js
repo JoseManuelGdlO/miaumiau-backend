@@ -39,6 +39,15 @@ module.exports = (sequelize, DataTypes) => {
         type: DataTypes.STRING(255),
         allowNull: true
       },
+      motivo_cierre: {
+        type: DataTypes.STRING(30),
+        allowNull: true,
+        comment: 'Motivo del cierre por incidente; null es un cierre normal'
+      },
+      nota_cierre: {
+        type: DataTypes.STRING(500),
+        allowNull: true
+      },
       cerrada_en: {
         type: DataTypes.DATE,
         allowNull: true

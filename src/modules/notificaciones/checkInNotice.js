@@ -1,3 +1,6 @@
+const { dayKey } = require('../app-repartidor/domain');
+const { isOpenSolicitud, sigueHoy } = require('../call-center/domain');
+
 function cleanName(nombre) {
   return typeof nombre === 'string' ? nombre.trim() : '';
 }
@@ -14,6 +17,13 @@ function parseDatos(datos) {
 function isPendingCheckIn(datos) {
   const parsed = parseDatos(datos);
   return parsed.tipo === 'check_in' && parsed.estado_solicitud !== 'cancelada';
+}
+
+// Marcar leído un cierre lo saca de la cola; los de días anteriores ya no están en ella.
+function isPendingCierre(row, now = new Date()) {
+  const datos = parseDatos(row?.datos);
+  const fila = { leida: row?.leida, datos, created_at: row?.created_at || row?.createdAt, fecha_creacion: row?.fecha_creacion };
+  return datos.tipo === 'cierre_dia' && isOpenSolicitud(fila) && sigueHoy(fila, dayKey(now, 'America/Mexico_City'));
 }
 
 function isSolicitud(datos) {
@@ -103,5 +113,6 @@ module.exports = {
   decorateCheckIn,
   presentNotificaciones,
   isPendingCheckIn,
+  isPendingCierre,
   isSolicitud,
 };

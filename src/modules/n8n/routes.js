@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const n8nController = require('./controller');
+const botCiudad = require('./botCiudad');
 const { authenticateToken } = require('../../middleware/auth');
 const { requireSuperAdminOrPermission } = require('../../middleware/permissions');
 const { body, query } = require('express-validator');
@@ -135,6 +136,23 @@ router.post(
   requireSuperAdminOrPermission('ver_conversaciones_chat'),
   validateWhatsAppSend,
   n8nController.enviarWhatsApp
+);
+
+const validateBotCiudad = [
+  body('telefono').trim().isLength({ min: 7, max: 20 }),
+  body('fkid_conversacion').isInt({ min: 1 }).toInt(),
+  body('phone_number_id').trim().isLength({ min: 1, max: 64 }),
+  body('ciudad_linea').optional({ values: 'falsy' }).isInt({ min: 1 }),
+  body('ciudad_elegida').optional({ values: 'falsy' }).trim().isLength({ max: 100 }),
+  handleValidationErrors,
+];
+
+router.post(
+  '/bot-ciudad',
+  authenticateToken,
+  requireSuperAdminOrPermission('ver_conversaciones_chat'),
+  validateBotCiudad,
+  botCiudad.revisarBot
 );
 
 module.exports = router;
