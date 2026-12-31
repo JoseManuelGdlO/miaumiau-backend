@@ -1362,6 +1362,8 @@ function paradaParaAviso(overrides = {}) {
     fkid_pedido: 9,
     pedido: {
       id: 9,
+      numero_pedido: 'PED-9',
+      codigo_entrega: '123456',
       estado: 'en_camino',
       telefono_referencia: '6180000000',
       cliente: { id: 4, nombre_completo: 'Ana', telefono: '6180000000' },
@@ -1372,27 +1374,44 @@ function paradaParaAviso(overrides = {}) {
   return parada;
 }
 
-test('iniciarRuta avisa al primer cliente', async () => {
+test('iniciarRuta avisa a toda la ruta una vez y al primero le toca ya', async () => {
   const sends = [];
   const parada = paradaParaAviso();
-  const result = await iniciarRuta({
+  const otra = paradaParaAviso({
+    id: 22,
+    orden_entrega: 2,
+    pedido: { ...parada.pedido, id: 10, numero_pedido: 'PED-10' },
+  });
+  const ruta = { id: 1, fecha_inicio: null, pedidos: [parada, otra] };
+  const deps = {
     jornada: { estado: 'validada' },
     repartidorId: 1,
     fecha: '2026-11-17',
     avisarSiguiente: true,
     models: {
-      Ruta: { findAll: async () => [{ pedidos: [parada] }] },
+      Ruta: {
+        findAll: async () => [ruta],
+        update: async (data) => { Object.assign(ruta, data); return [1]; },
+      },
     },
-    sendWhatsAppInteractive: async (...args) => {
-      sends.push(args);
+    sendWhatsAppTemplate: async (_tel, _linea, plantilla, { components }) => {
+      sends.push(`${plantilla} ${components[0].parameters.at(-1).text}`);
       return { success: true };
     },
-  });
+  };
+  const result = await iniciarRuta(deps);
+  await new Promise(setImmediate);
   expect(result).toEqual({ iniciado: true });
   expect(parada.liberado_en).toBeInstanceOf(Date);
   expect(parada.aviso_siguiente_en).toBeInstanceOf(Date);
-  expect(sends[0][2].body.text).toMatch(/siguiente/);
-  expect(sends[0][2].body.text).toMatch(/atento/);
+  expect(sends.filter((s) => !s.endsWith('PED-10'))).toEqual([
+    'entrega_hoy PED-9', 'pedido_siguiente PED-9', 'codigo_paquete 123456',
+  ]);
+  expect(sends.filter((s) => s.endsWith('PED-10'))).toEqual(['entrega_hoy PED-10']);
+
+  await iniciarRuta(deps);
+  await new Promise(setImmediate);
+  expect(sends).toHaveLength(4);
 });
 
 test('liberarSiguienteParada avisa al siguiente cliente', async () => {
@@ -1412,7 +1431,7 @@ test('liberarSiguienteParada avisa al siguiente cliente', async () => {
     models: {
       Ruta: { findAll: async () => [{ pedidos: [hecha, siguiente] }] },
     },
-    sendWhatsAppInteractive: async (...args) => {
+    sendWhatsAppTemplate: async (...args) => {
       sends.push(args);
       return { success: true };
     },
@@ -1420,8 +1439,7 @@ test('liberarSiguienteParada avisa al siguiente cliente', async () => {
   expect(result.pedido_id).toBe(9);
   expect(siguiente.liberado_en).toBeInstanceOf(Date);
   expect(siguiente.aviso_siguiente_en).toBeInstanceOf(Date);
-  expect(sends).toHaveLength(1);
-  expect(sends[0][2].body.text).toMatch(/siguiente/);
+  expect(sends.map((s) => s[2])).toEqual(['pedido_siguiente', 'codigo_paquete']);
 });
 
 test('no libera otra parada mientras la primera abierta ya está en curso', async () => {
@@ -1442,7 +1460,7 @@ test('omitir la parada en curso libera la siguiente; omitir una posterior no', a
     orden_entrega: 2,
     estado_entrega: 'pendiente',
     fkid_pedido: 10,
-    pedido: { id: 10, estado: 'en_camino', telefono_referencia: '6180000001', cliente: { id: 5, nombre_completo: 'Luis', telefono: '6180000001' } },
+    pedido: { id: 10, numero_pedido: 'PED-10', codigo_entrega: '654321', estado: 'en_camino', telefono_referencia: '6180000001', cliente: { id: 5, nombre_completo: 'Luis', telefono: '6180000001' } },
   });
   const models = { Ruta: { findAll: async () => [{ pedidos: [actual, posterior] }] } };
   const base = {
@@ -1452,7 +1470,7 @@ test('omitir la parada en curso libera la siguiente; omitir una posterior no', a
     fecha: '2026-11-17',
     avisarSiguiente: true,
     models,
-    sendWhatsAppInteractive: async () => ({ success: true }),
+    sendWhatsAppTemplate: async () => ({ success: true }),
   };
 
   await omitirParada({ ...base, rutaPedido: posterior });

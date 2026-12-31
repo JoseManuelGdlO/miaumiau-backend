@@ -3,19 +3,16 @@ const {
   quiereReagendar,
   componentes,
   TEMPLATE,
-  ETA_PLANTILLA,
-  menuDeSiguiente,
   avisarSiguiente,
   avisarCerca,
   TEXTO_CERCA,
 } = require('./aviso-siguiente');
 
-test('pedido_siguiente lleva nombre y unos, no el código ni un ETA', () => {
-  const body = componentes('TEST Axell');
+test('las plantillas llevan nombre y número de pedido', () => {
+  const textos = (nombre) => componentes(nombre, 'PED-1')[0].parameters.map((item) => item.text);
   expect(TEMPLATE).toBe('pedido_siguiente');
-  expect(ETA_PLANTILLA).toBe('unos');
-  expect(body[0].parameters.map((item) => item.text)).toEqual(['TEST Axell', 'unos']);
-  expect(JSON.stringify(body)).not.toMatch(/\d{6}/);
+  expect(textos('TEST\nAxell')).toEqual(['TEST Axell', 'PED-1']);
+  expect(textos('  ')).toEqual(['cliente', 'PED-1']);
 });
 
 test('minutosEntre lee la duración y no inventa si falta', async () => {
@@ -33,14 +30,6 @@ test('minutosEntre lee la duración y no inventa si falta', async () => {
   expect(await minutosEntre({ lat: 1, lng: 1 }, { lat: 2, lng: 2 }, '', httpGet)).toBeNull();
 });
 
-test('el menú avisa que es el siguiente y ofrece disponible, no o reagendar', () => {
-  const menu = menuDeSiguiente('Ana', 8);
-  expect(menu.body.text).toMatch(/siguiente/);
-  expect(menu.body.text).toMatch(/atento/);
-  expect(menu.body.text).not.toMatch(/\d+ min/);
-  expect(menu.action.buttons.map((item) => item.reply.id)).toEqual(['disponible', 'no_disponible', 'reagendar']);
-});
-
 test('quiereReagendar solo reconoce mover el día', () => {
   expect(quiereReagendar('No puedo recibir hoy')).toBe(false);
   expect(quiereReagendar('quiero reagendar')).toBe(true);
@@ -56,6 +45,8 @@ function paradaAbierta(overrides = {}) {
     aviso_siguiente_en: null,
     pedido: {
       id: 9,
+      numero_pedido: 'PED-9',
+      codigo_entrega: '123456',
       estado: 'en_camino',
       telefono_referencia: '6180000000',
       cliente: { id: 4, nombre_completo: 'Ana', telefono: '6180000000' },
@@ -66,10 +57,8 @@ function paradaAbierta(overrides = {}) {
   return parada;
 }
 
-test('si el interactivo falla sin ETA igual manda pedido_siguiente con unos', async () => {
-  const templates = [];
-  const parada = paradaAbierta();
-  const result = await avisarSiguiente({
+function depsDeAviso(parada, overrides = {}) {
+  return {
     avisarSiguiente: true,
     repartidorId: 1,
     fecha: '2026-11-17',
@@ -77,15 +66,37 @@ test('si el interactivo falla sin ETA igual manda pedido_siguiente con unos', as
     getModels: () => ({
       Ruta: { findAll: async () => [{ pedidos: [parada] }] },
     }),
-    sendWhatsAppInteractive: async () => ({ success: false }),
+    sendWhatsAppTemplate: async () => ({ success: true }),
+    mandarCodigo: jest.fn(),
+    ...overrides,
+  };
+}
+
+test('manda pedido_siguiente directo y después reenvía el código', async () => {
+  const templates = [];
+  const parada = paradaAbierta();
+  const deps = depsDeAviso(parada, {
     sendWhatsAppTemplate: async (...args) => {
       templates.push(args);
       return { success: true };
     },
-  }, null);
-  expect(result).toEqual({ enviado: true, minutos: null });
+  });
+  expect(await avisarSiguiente(deps, null)).toEqual({ enviado: true, minutos: null });
   expect(templates[0][2]).toBe('pedido_siguiente');
-  expect(templates[0][3].components[0].parameters.map((item) => item.text)).toEqual(['Ana', 'unos']);
+  expect(templates[0][3].components[0].parameters.map((item) => item.text)).toEqual(['Ana', 'PED-9']);
+  expect(deps.mandarCodigo).toHaveBeenCalledWith(deps, parada.pedido);
+  expect(parada.aviso_siguiente_en).toBeInstanceOf(Date);
+});
+
+test('sin aviso no hay código, y si el código falla el aviso queda marcado', async () => {
+  const parada = paradaAbierta();
+  const falla = depsDeAviso(parada, { sendWhatsAppTemplate: async () => ({ success: false }) });
+  expect((await avisarSiguiente(falla, null)).enviado).toBe(false);
+  expect(falla.mandarCodigo).not.toHaveBeenCalled();
+  expect(parada.aviso_siguiente_en).toBeNull();
+
+  const sinCodigo = depsDeAviso(parada, { mandarCodigo: async () => { throw new Error('down'); } });
+  expect((await avisarSiguiente(sinCodigo, null)).enviado).toBe(true);
   expect(parada.aviso_siguiente_en).toBeInstanceOf(Date);
 });
 
