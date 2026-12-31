@@ -38,7 +38,7 @@ const jornadaPaquetes = require('./jornada-paquetes');
 const { analizarFoto, decidirLectura, historialDesde, marcasDeTiempo, normalizarTipo, resumenEvidencias } = require('./evidencia');
 const { leerHorarioCarga } = require('../configuracion/horario-carga');
 const { evidenciasOcultas } = require('../configuracion/cache');
-const { avisarSiguiente, avisarCerca, minutosEntre, abierto } = require('./aviso-siguiente');
+const { avisarSiguiente, paradasPorAvisarHoy, avisarHoy, avisarCerca, minutosEntre, abierto } = require('./aviso-siguiente');
 const { soltarParadasAbiertas } = require('../pedidos/reencolar');
 const { Logger } = require('../../utils/logger');
 const { mapaMetricas, fetchMetricas } = require('../repartidores/metricas');
@@ -2046,13 +2046,20 @@ async function iniciarRuta(deps = {}) {
     primera.liberado_en = ahora;
   }
   if (primera) {
-    await avisarSiguiente({
+    const avisos = {
       ...deps,
       paradaId: primera.id,
       getModels,
       lineaDelCliente: lineaWhatsAppDelCliente,
+      mandarCodigo,
       avisarSiguiente: deps.avisarSiguiente,
-    }, null);
+    };
+    const deHoy = await paradasPorAvisarHoy(avisos);
+    const esPrimera = (parada) => Number(parada.id) === Number(primera.id);
+    await avisarHoy(avisos, deHoy.filter(esPrimera));
+    // El resto sale en segundo plano para no frenar al repartidor.
+    avisarHoy(avisos, deHoy.filter((parada) => !esPrimera(parada)));
+    await avisarSiguiente(avisos, null);
   }
   return { iniciado: true };
 }
@@ -2087,6 +2094,7 @@ async function liberarSiguienteParada(deps = {}) {
     paradaId: siguiente.id,
     getModels,
     lineaDelCliente: lineaWhatsAppDelCliente,
+    mandarCodigo,
     avisarSiguiente: deps.avisarSiguiente,
   }, origen);
   return {

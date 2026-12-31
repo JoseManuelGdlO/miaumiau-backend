@@ -3,10 +3,12 @@ const { Logger } = require('../../utils/logger');
 const { dayKey } = require('./domain');
 const { phoneOf } = require('../call-center/domain');
 const { formatPhoneForWhatsApp } = require('../../services/whatsappWindowService');
-const { sendWhatsAppTemplate, sendWhatsAppInteractive, sendWhatsAppMessage, WHATSAPP_TEMPLATE_LANGUAGE } = require('../../utils/whatsapp');
+const { ensureDeliveryCode } = require('./assignCode');
+const { sendWhatsAppTemplate, sendWhatsAppMessage, WHATSAPP_TEMPLATE_LANGUAGE } = require('../../utils/whatsapp');
 
 const log = new Logger('AvisoSiguiente');
 const TEMPLATE = 'pedido_siguiente';
+const TEMPLATE_HOY = 'entrega_hoy';
 const ZONE = 'America/Mexico_City';
 
 function abierto(parada) {
@@ -43,32 +45,33 @@ async function minutosEntre(origen, destino, apiKey, httpGet) {
   return Math.max(1, Math.round(seconds / 60));
 }
 
-// shortcut: plantilla Meta sigue pidiendo {{2}}; "unos" evita un ETA que se vuelva reclamo
-const ETA_PLANTILLA = 'unos';
-
-function componentes(nombre, minutos = ETA_PLANTILLA) {
+function componentes(nombre, numeroPedido) {
+  // Meta rechaza parámetros vacíos o con saltos de línea.
+  const quien = String(nombre || '').replace(/\s+/g, ' ').trim().slice(0, 60) || 'cliente';
   return [{
     type: 'body',
     parameters: [
-      { type: 'text', text: String(nombre).slice(0, 60) },
-      { type: 'text', text: String(minutos || ETA_PLANTILLA) },
+      { type: 'text', text: quien },
+      { type: 'text', text: String(numeroPedido) },
     ],
   }];
 }
 
-function menuDeSiguiente(nombre) {
-  const quien = String(nombre || 'cliente').slice(0, 40);
-  return {
-    type: 'button',
-    body: { text: `${quien}, eres el siguiente en la entrega. Estate atento.` },
-    action: {
-      buttons: [
-        { type: 'reply', reply: { id: 'disponible', title: 'Sí, disponible' } },
-        { type: 'reply', reply: { id: 'no_disponible', title: 'No disponible' } },
-        { type: 'reply', reply: { id: 'reagendar', title: 'Reagendar' } },
-      ],
-    },
-  };
+// Siempre plantilla: fuera de la ventana de 24 h Meta acepta el texto libre y lo descarta después.
+async function mandarAviso(deps, pedido, plantilla) {
+  const telefono = formatPhoneForWhatsApp(phoneOf(pedido));
+  if (!telefono) {
+    log.info('aviso omitido: sin teléfono', { pedidoId: pedido?.id });
+    return false;
+  }
+  const linea = deps.lineaWhatsApp || (await deps.lineaDelCliente?.(deps, pedido));
+  const send = deps.sendWhatsAppTemplate || sendWhatsAppTemplate;
+  const result = await send(telefono, linea, plantilla, {
+    languageCode: WHATSAPP_TEMPLATE_LANGUAGE,
+    components: componentes(pedido.cliente?.nombre_completo, pedido.numero_pedido),
+  });
+  if (!result?.success) log.warn('aviso no enviado', { pedidoId: pedido.id, plantilla });
+  return Boolean(result?.success);
 }
 
 const CERCA_KM = 0.4;
@@ -99,32 +102,50 @@ async function avisarSiguiente(deps, origen) {
     await siguiente.update({ tiempo_estimado_entrega: minutos });
   }
   const pedido = siguiente.pedido;
-  const telefono = formatPhoneForWhatsApp(phoneOf(pedido));
-  if (!telefono) {
-    log.info('aviso omitido: sin teléfono', { pedidoId: pedido?.id });
-    return { enviado: false };
-  }
-  const nombre = pedido.cliente?.nombre_completo || 'cliente';
-  const linea = deps.lineaWhatsApp || (await deps.lineaDelCliente?.(deps, pedido));
-  const sendMenu = deps.sendWhatsAppInteractive || sendWhatsAppInteractive;
-  const menu = await sendMenu(telefono, linea, menuDeSiguiente(nombre));
-  let enviado = Boolean(menu?.success);
-  if (!enviado) {
-    const send = deps.sendWhatsAppTemplate || sendWhatsAppTemplate;
-    const plantilla = await send(telefono, linea, TEMPLATE, {
-      languageCode: WHATSAPP_TEMPLATE_LANGUAGE,
-      components: componentes(nombre, ETA_PLANTILLA),
-    });
-    enviado = Boolean(plantilla?.success);
-  }
-  if (!enviado) {
-    log.warn('aviso no enviado', { pedidoId: pedido.id });
+  if (!(await mandarAviso(deps, pedido, TEMPLATE))) {
     return { enviado: false, minutos: minutos || null };
   }
   if (typeof siguiente.update === 'function') {
     await siguiente.update({ aviso_siguiente_en: new Date() });
   }
+  try {
+    await ensureDeliveryCode(pedido);
+    await deps.mandarCodigo(deps, pedido);
+  } catch (error) {
+    log.warn('código no reenviado', { pedidoId: pedido.id, message: error.message });
+  }
   return { enviado: true, minutos: minutos || null };
+}
+
+// shortcut: una vez por ruta y sin reintento; para reintentar o sumar pedidos tardíos, marca cada parada
+async function paradasPorAvisarHoy(deps) {
+  if (process.env.NODE_ENV === 'test' && !deps.avisarSiguiente) return [];
+  const paradas = [];
+  try {
+    for (const ruta of await rutasDelDia(deps)) {
+      const abiertas = (ruta.pedidos || []).filter(abierto);
+      if (ruta.fecha_inicio || !abiertas.length) continue;
+      // La app llama a iniciar ruta cada vez que se abre; el update condicionado evita duplicados.
+      const [tomada] = await deps.getModels(deps).Ruta.update(
+        { fecha_inicio: new Date() },
+        { where: { id: ruta.id, fecha_inicio: null } },
+      );
+      if (tomada) paradas.push(...abiertas);
+    }
+  } catch (error) {
+    log.warn('aviso de ruta no salió', { message: error.message });
+  }
+  return paradas;
+}
+
+async function avisarHoy(deps, paradas) {
+  for (const parada of paradas) {
+    try {
+      await mandarAviso(deps, parada.pedido, TEMPLATE_HOY);
+    } catch (error) {
+      log.warn('aviso de ruta no salió', { pedidoId: parada.pedido?.id, message: error.message });
+    }
+  }
 }
 
 function quiereReagendar(texto) {
@@ -135,10 +156,10 @@ function quiereReagendar(texto) {
   return limpio === 'reagendar' || limpio.includes('reagendar') || limpio.includes('otro dia');
 }
 
-async function paradasDelDia(deps) {
+async function rutasDelDia(deps) {
   const db = deps.getModels(deps);
   if (typeof db.Ruta?.findAll !== 'function') return [];
-  const rutas = await db.Ruta.findAll({
+  return db.Ruta.findAll({
     where: {
       fkid_repartidor: deps.repartidorId,
       fecha_ruta: deps.fecha,
@@ -156,6 +177,10 @@ async function paradasDelDia(deps) {
       }],
     }],
   });
+}
+
+async function paradasDelDia(deps) {
+  const rutas = await rutasDelDia(deps);
   return rutas.flatMap((ruta) => ruta.pedidos || [])
     .filter((parada) => abierto(parada) && parada.liberado_en)
     .sort((a, b) => (Number(a.orden_entrega) || 0) - (Number(b.orden_entrega) || 0));
@@ -191,14 +216,14 @@ function proximosDias(ahora = new Date()) {
 
 module.exports = {
   TEMPLATE,
-  ETA_PLANTILLA,
   abierto,
   minutosEntre,
   avisarSiguiente,
+  paradasPorAvisarHoy,
+  avisarHoy,
   avisarCerca,
   CERCA_KM,
   TEXTO_CERCA,
-  menuDeSiguiente,
   quiereReagendar,
   proximosDias,
   componentes,
